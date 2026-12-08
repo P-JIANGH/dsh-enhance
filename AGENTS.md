@@ -53,6 +53,7 @@ pnpm check:pack     # npm pack payload shape (required files present, deleted so
 pnpm qa:pack        # pack-install acceptance, zero tokens: real tarball → throwaway profile → assertions
 pnpm qa:preset      # preset-mount acceptance, zero tokens: real host + probe — the 'enhance' preset must not be broken
 pnpm sync:enhance-preset   # regenerate cordis.patch.yml after persona edits
+pnpm watch:host     # host-version patrol, zero tokens: exit 10 = a newer dsh host → docs/host-watch.md
 ```
 
 - **Tools must declare full `output.schema`.** A tool whose `execute` returns fields that `output.schema` does not cover is rejected by the harness ("returned invalid output") and breaks real sessions. When changing a tool's return shape, update the schema and add a case in `tests/tool-output-schema.test.mjs` (it runs the tool against a real schema check).
@@ -60,6 +61,25 @@ pnpm sync:enhance-preset   # regenerate cordis.patch.yml after persona edits
 - **Bind only events the target host declares.** `src` is typechecked against the installed `@deepseek-ai/*` typings, and `tests/host-contract.test.mjs` fails when a `ctx.on('<ns>/<name>')` binding is not declared by the owning package's typings. This is not pedantry: two default-on hooks sat on `agent/session-start`, a name the 0.2.0 catalogue does not contain, and had never fired. A listener on a name nobody emits fails silently. When you migrate a binding, honour the event's declared contract — `agent/created`, for instance, is dispatched serially and awaited *before agent creation resolves* ("a throw or rejection fails creation"), and it also fires for delegated children, which `isDelegatedSession` must filter out.
 - **Injected user-role context declares our own producer kind.** Never `source: { kind: 'user' }`: `user` means "the human typed this" in the harness's vocabulary. Use `CONTEXT_SOURCE_KIND` from `src/shared/provenance.ts` (pinned by `tests/host-contract.test.mjs`).
 - **`pnpm test` runs on a `link:` install and therefore cannot see packaging defects.** `link:` makes module resolution land in this checkout's own `node_modules`. Anything about what a *user's* install looks like belongs in `pnpm qa:pack` (real tarball). See the dependency rule in `README.md`: host-supplied service packages are peers, never dependencies.
+
+## Host-version patrol (dsh 本体版本巡检)
+
+`dsh` ships as an Electron auto-update, so the host can move without us noticing — 0.2.1 deleting
+`tool-subagent.persona/toolFilter` broke the `enhance` preset that way. `host-baseline.json` records
+the last **fully accepted** host version; `scripts/host-version-watch.mjs` (zero token, zero deps)
+compares it with the npm `latest`/`next`/`alpha` dist-tag and turns the answer into an exit code:
+`0` nothing to do, `10` a newer host exists, `2` the patrol itself failed. A daily schedule runs it
+and, on `10`, follows the Coding-fix runbook in `docs/host-watch.md` §6.
+
+- Do **not** use the `devDependencies` pin as the baseline: it is compile alignment and may
+  deliberately lag (§2 of the doc).
+- Advance `host-baseline.json` only with `node scripts/host-version-watch.mjs --accept <v>`, after
+  every gate in §6 is green — never to make a failing patrol go away.
+- The schedule wiring (DSH `schedule_create` prompt, external Task Scheduler, GitHub Actions)
+  lives in `docs/host-watch.md` §5; keep the prompt there and in the schedule in sync.
+- Inside the DSH sandbox `pnpm test` cannot spawn its per-file runners (stdio pipes are denied);
+  use `node --test --test-isolation=none` there. Evidence goes to `.host-watch/` (gitignored),
+  because the sandbox protects `.dsh-enhance` and `.omd` against writes.
 
 ## Agent roles (from `docs/roles.md`)
 

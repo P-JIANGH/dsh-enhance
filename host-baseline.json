@@ -1,0 +1,6 @@
+{
+  "verifiedHost": "0.2.2-rc.5",
+  "verifiedAt": "2026-12-07",
+  "evidence": "docs/known-issues.md 2026-12-07 基线：真机 qa:preset 10/10（0.2.2-rc.5，enhance 无 broken）+ qa:pack 21/21 + typecheck/build/单测；CHANGELOG Unreleased",
+  "note": "最后一次完整验收通过的 dsh 宿主版本。只在 docs/host-watch.md §6 的所有门全绿后，由巡检会话执行 node scripts/host-version-watch.mjs --accept <version> 推进；不要手改。"
+}

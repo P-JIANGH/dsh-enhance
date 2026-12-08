@@ -382,9 +382,15 @@ function toolPlane(subagentRows) {
     '    - id: tool-subagent-control',
     "      name: '@deepseek-ai/dsh-tool-subagent-control'",
     '',
-    '    - id: tool-subagent-list-agents',
-    "      name: '@deepseek-ai/dsh-tool-subagent-control/list-agents'",
-    '',
+    // `list_agents` used to be a separate subpath row (`…/list-agents`) because the
+    // root plugin only provided send_message/interrupt_agent. dsh 0.2.2 merged it
+    // into the root plugin and **removed that subpath export**; a row naming the
+    // gone subpath fails activation ("…/list-agents: never started") and a single
+    // failed row marks the whole preset `broken` (probe on 0.2.2, see
+    // docs/known-issues.md 2026-12-07). The root row above carries list_agents on
+    // 0.2.2+; on ≤0.2.1 this costs only that convenience tool (degradation, not a
+    // broken preset). Do not re-add the subpath row.
+    //
     // `backgroundMode` was dropped from dsh-tool-subagent's schema in 0.2.1
     // (delegation is managed and continuable unconditionally), and the shipped
     // `standard` row carries neither it nor `modelSelectionSettings` for us:

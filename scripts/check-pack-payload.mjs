@@ -7,9 +7,9 @@
 //
 // 运行：node scripts/check-pack-payload.mjs
 
-import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import { spawnCapture } from '../qa/spawn-capture.mjs'
 
 /** 载荷里必须存在的路径（前缀匹配）。 */
 const REQUIRED = [
@@ -72,8 +72,7 @@ function npmArgv() {
 }
 
 const npm = npmArgv()
-const packed = spawnSync(npm.cmd, [...npm.prefix, 'pack', '--dry-run', '--json'], {
-  encoding: 'utf8',
+const packed = spawnCapture(npm.cmd, [...npm.prefix, 'pack', '--dry-run', '--json'], {
   cwd: process.cwd(),
   shell: npm.shell,
 })

@@ -25,6 +25,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import {
   closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs'
+import { spawnCapture } from './spawn-capture.mjs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
@@ -159,15 +160,15 @@ function killTree(pid) {
   spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
 }
 
-/** 统一子进程调用（同步、utf8、注入隔离 home）。 */
+/** 统一子进程调用（同步、注入隔离 home；沙箱禁管道时自动退回文件捕获）。 */
 function runSync(cmd, argv, extraEnv = {}) {
-  const res = spawnSync(cmd, argv, {
-    encoding: 'utf8',
+  const res = spawnCapture(cmd, argv, {
     cwd: ROOT,
     env: { ...process.env, ...(DSH_ENV ?? {}), ...TARGET.env, ...extraEnv },
     windowsHide: true,
+    captureDir: RUN_DIR,
   })
-  if (res.error) return { status: null, stdout: '', stderr: String(res.error.message) }
+  if (res.error) return { status: null, stdout: res.stdout ?? '', stderr: String(res.error.message) }
   return { status: res.status, stdout: res.stdout ?? '', stderr: res.stderr ?? '' }
 }
 
@@ -412,12 +413,27 @@ writeFileSync(join(PROFILE_DIR, 'cordis.patch.yml'), [
   '',
 ].join('\n'))
 
+/**
+ * 链接落点的包身份：读链接下的 package.json 的 name。
+ *
+ * 不用 `lstat().isSymbolicLink()`：DSH 的 workspace-write 沙箱下 Node 会把 junction
+ * 报成目录，那个断言在巡检会话里会假红；"能读到预期包的清单"同样证明了它是链接到
+ * 真实包、而不是一份拷贝。
+ */
+function linkPointsAt(link, name) {
+  try {
+    return JSON.parse(readFileSync(join(link, 'package.json'), 'utf8')).name === name
+  } catch {
+    return false
+  }
+}
+
 const layout = [
   existsSync(join(PROFILE_DIR, 'package.json')),
   existsSync(join(PROFILE_DIR, 'cordis.yml')),
   existsSync(join(PROFILE_DIR, 'cordis.patch.yml')),
-  existsSync(pluginLink) && lstatSync(pluginLink).isSymbolicLink(),
-  existsSync(probeLink) && lstatSync(probeLink).isSymbolicLink(),
+  existsSync(join(pluginLink, 'package.json')) && linkPointsAt(pluginLink, '@p-jiangh/dsh-enhance'),
+  existsSync(join(probeLink, 'package.json')) && linkPointsAt(probeLink, PROBE_NAME),
 ]
 check('profile 从零建成（package.json + cordis.yml + cordis.patch.yml）', layout.slice(0, 3).every(Boolean),
   `${PROFILE_DIR}`)

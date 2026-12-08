@@ -18,6 +18,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { homedir } from 'node:os'
+import { spawnCapture } from './spawn-capture.mjs'
 import { homeProvenance, preflight, resolveQaTarget } from './dsh-launch.mjs'
 // 预设行的期望名单从生成器取，避免 qa 与生成物漂移（2026-10-19：scoped subagent 的
 // 人格+工具面改由子 Agent 预设承载，本插件现在一共五条预设行）。
@@ -45,14 +46,14 @@ function check(label, ok, detail = '') {
   checks.push({ label, ok: Boolean(ok), detail: String(detail).replace(/\s+/g, ' ').slice(0, 300) })
 }
 
-/** 统一子进程调用（同步、utf8、注入隔离 home）。 */
+/** 统一子进程调用（同步、注入隔离 home；沙箱禁管道时自动退回文件捕获）。 */
 function run(cmd, argv, options = {}) {
-  const res = spawnSync(cmd, argv, {
-    encoding: 'utf8',
+  const res = spawnCapture(cmd, argv, {
     cwd: options.cwd ?? ROOT,
     env: { ...process.env, ...(DSH_ENV ?? {}), ...TARGET.env, ...(options.env ?? {}) },
+    captureDir: PACK_DIR,
   })
-  if (res.error) return { status: null, stdout: '', stderr: String(res.error.message) }
+  if (res.error) return { status: null, stdout: res.stdout ?? '', stderr: String(res.error.message) }
   return { status: res.status, stdout: res.stdout ?? '', stderr: res.stderr ?? '' }
 }
 

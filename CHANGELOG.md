@@ -5,6 +5,33 @@ version scheme is [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Detailed rationale for each decision lives in `docs/` (the ledger in
 `docs/known-issues.md` records what was measured, and why it changed).
 
+## [Unreleased]
+
+### Added
+
+- **宿主版本巡检（host watch）**：`scripts/host-version-watch.mjs` 拿 npm
+  `@deepseek-ai/dsh` 的 dist-tag 与 `host-baseline.json` 的"最后完整验收版本"比较，用
+  退出码表达结论（`0` 无事 / `10` 有新宿主 / `2` 巡检失败），`pnpm watch:host` 手动跑；
+  `docs/host-watch.md` 给出 DSH 定时任务、系统计划任务、GitHub Actions 三种接线与 Coding
+  修正 runbook。为什么：0.2.1 的 `tool-subagent` 字段删除把 `enhance` 预设打成 broken 时，
+  没有任何机制提醒"宿主已经变了"。
+- **`qa/spawn-capture.mjs`**：子进程捕获在管道被沙箱拒绝时退回临时文件，让
+  `check:pack` / `qa:pack` / `qa:preset` 能在 DSH workspace-write 会话（也就是巡检定时
+  任务）里跑完，而不是全部假红。
+
+### Fixed
+
+- **Enhance 预设在新宿主 0.2.2 上 broken**：`@deepseek-ai/dsh-tool-subagent-control@0.2.2`
+  把 `list_agents` 合并进根插件并删除了 `./list-agents` 子路径导出；预设里那条子路径行
+  import 失败（`…/list-agents: never started`），一行失败即整条预设 `broken`。改为不声明
+  该行（0.2.2+ 由根插件提供；`≤0.2.1` 仅少一个便利工具）。0.2.2-rc.5 真机 `qa:preset`
+  10/10、`qa:pack` 21/21 复验通过。
+
+### Changed
+
+- `devDependencies` 的 `@deepseek-ai/dsh-*` 从 `0.2.0-rc.2` 对齐到 `0.2.2-rc.5`
+  （`cordis ^4.1.0`、`schemastery ~3.19.0`），`pnpm-lock.yaml` 同步。
+
 ## [0.1.3] — 2026-10-30
 
 Fixes the **Enhance preset breaking on dsh 0.2.1** — the desktop host that

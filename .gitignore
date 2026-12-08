@@ -10,5 +10,7 @@ node_modules/
 .omd/
 # dsh real-driver evidence + isolated test home (qa discipline: never commit)
 .dsh-enhance/
+# 宿主版本巡检的本机 evidence（scripts/host-version-watch.mjs）：本机产物，不入库。
+.host-watch/
 # Reasonix host (workspace/agent runner) local config — not part of the project.
 reasonix.toml
