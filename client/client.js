@@ -2,7 +2,7 @@
  * dsh-enhance 的浏览器半侧：内置「插件」面板上本插件那一行的配置页。
  *
  * 契约（全部在本机 desktop 0.2.0-rc.2 上考证，见 docs/design-web-settings-card.md）：
- * - 宿主半侧把 7 个开关标成 `volatile()`，于是 `settings.describe()` 以
+ * - 宿主半侧把 7 个字段标成 `volatile()`（6 个布尔开关 + advisor 模型文本框），于是 `settings.describe()` 以
  *   `ns: 'dsh-enhance'` 服务这个条目；客户端用 `ctx.configForms.get('dsh-enhance')`
  *   拿到的就是**同一个**共享表单（同一条命名空间只有一个控制器，不存在双写者）。
  * - 页面注册进 `plugins.row.config`（keyed 槽，由 `@deepseek-ai/dsh-client-ui-plugin-manager`
@@ -39,7 +39,7 @@ window.__ModuleLoader__.load({
     /** 本页拥有的字典命名空间。 */
     const LOCALE_NS = 'dsh-enhance.settings'
 
-    /** 7 个开关：字段名 + 字典键。顺序即页面顺序。 */
+    /** 6 个布尔开关 + 1 个文本框（advisor 模型，见下）：字段名 + 字典键。顺序即页面顺序。 */
     const SWITCHES = [
       { field: 'doctorTool', label: 'doctorTool', hint: 'doctorToolHint' },
       { field: 'commands', label: 'commands', hint: 'commandsHint' },

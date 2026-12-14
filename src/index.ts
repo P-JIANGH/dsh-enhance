@@ -115,7 +115,8 @@ export interface Config {
 /**
  * Runtime schema for the plugin row.
  *
- * The seven user-facing fields are `volatile()`: the Host's configuration form
+ * The seven user-facing fields are `volatile()` — six boolean switches plus the
+ * advisor-model text field: the Host's configuration form
  * owns them, renders them on the Plugins page (`plugins.row.config`, keyed by
  * `<package>#<row id>`, see `docs/design-web-settings-card.md`), and writes a
  * change back into this profile's patch, which hot-reloads this entry — so a
