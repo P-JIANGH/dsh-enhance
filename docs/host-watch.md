@@ -132,7 +132,7 @@ pnpm watch:host:next                                      # 等价快捷方式�
 
 **已创建（2026-12-07）**：`schedule-c03980f7-c73a-4cba-9566-a52df6e06691`，
 `DTSTART;TZID=Asia/Shanghai:20261208T093000` + 每日，`target=new_once`（捕获创建时会话的
-cwd=`F:\oh-my-dsh` 与 `ptc` 预设），首跑 2026-12-08 09:30。改时间/改提示词/删除用
+cwd=`<repo>` 与 `ptc` 预设），首跑 2026-12-08 09:30。改时间/改提示词/删除用
 `schedule_edit`。
 
 **2026-12-14 调整**：提示词第 1 步改为 `--channel next --json`（理由见 §2）。改动只动
@@ -148,9 +148,9 @@ Windows 计划任务（或 cron）每天直接跑检测器，只有退出码 10 
 
 ```powershell
 # 触发条件：退出码 10（定时巡检跟 next 通道，见 §2）
-node F:\oh-my-dsh\scripts\host-version-watch.mjs --channel next --json
+node <repo>\scripts\host-version-watch.mjs --channel next --json
 if ($LASTEXITCODE -eq 10) {
-  dsh headless "按 F:\oh-my-dsh\docs\host-watch.md §6 修正 dsh 宿主新版本的兼容问题"
+  dsh headless "按 <repo>\docs\host-watch.md §6 修正 dsh 宿主新版本的兼容问题"
 }
 ```
 
@@ -177,7 +177,7 @@ if ($LASTEXITCODE -eq 10) {
 **红线**：不删测试/不放宽断言来变绿；不在全绿前改 `host-baseline.json`；不 push、不发布；
 不改真实 profile。
 
-0. **确认本机宿主**：桌面端 `(Get-Item 'F:\dsh-desktop\DeepSeek Harness.exe').VersionInfo.FileVersion`
+0. **确认本机宿主**：桌面端 `(Get-Item '<install>\DeepSeek Harness.exe').VersionInfo.FileVersion`
    或 `dsh --version`。若本机还没升级到 latest，类型/静态兼容可以先做，真机验收
    （`pnpm qa:preset`）留到宿主升级后补——报告里必须写"待真机"。
 1. **读上游变更**：`npm view @deepseek-ai/dsh@<v> --json`；对照
@@ -200,7 +200,7 @@ if ($LASTEXITCODE -eq 10) {
    **沙箱内（DSH 会话 / 巡检定时任务）跑门禁的固定做法**（2026-12-07 实测）：
    - 单测用 `node --test --test-isolation=none`（`node --test` 默认起子进程走管道，沙箱禁）。
    - `check:pack` / `qa:pack` 把 `npm_config_cache` 指到可写目录（本机默认
-     `D:\npm-cache` 不可写）。
+     `<npm-cache>` 不可写）。
    - `qa:pack` 还要把 `USERPROFILE` / `LOCALAPPDATA` / `APPDATA` 指到可写目录：dsh 拉起的
      pnpm 会在 `…\AppData\Local\pnpm-store-operation-locks` 上 EPERM。
    - 要验"registry 最新版"而不是本机旧的 CLI 时，把该版本装到临时前缀
