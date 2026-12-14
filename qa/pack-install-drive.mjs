@@ -23,6 +23,7 @@ import { homeProvenance, preflight, resolveQaTarget } from './dsh-launch.mjs'
 // 预设行的期望名单从生成器取，避免 qa 与生成物漂移（2026-10-19：scoped subagent 的
 // 人格+工具面改由子 Agent 预设承载，本插件现在一共五条预设行）。
 import { SUBAGENTS } from '../scripts/sync-dsh-enhance-preset.mjs'
+import { compareVersions } from '../scripts/host-version-watch.mjs'
 
 const ROOT = process.cwd()
 const DEFAULT_HOME = join(homedir(), '.dsh')
@@ -114,7 +115,15 @@ function runDsh(args) {
 }
 
 const version = oneLine(runDsh(['--version']).stdout, 40)
-check('宿主是 0.2.x（行式预设注册表只存在于 ≥0.2.0）', /^0\.2\./.test(version), version)
+/** 版本比较的守卫：解析不了就当作不满足，绝不默认放行。 */
+function versionAtLeast(value, minimum) {
+  try {
+    return compareVersions(value, minimum) >= 0
+  } catch {
+    return false
+  }
+}
+check('宿主是 ≥0.2.0（行式预设注册表）', versionAtLeast(version, '0.2.0'), version)
 
 console.log(`pack-install-drive: home=${TARGET.home}`)
 console.log(`pack-install-drive: profile=${PROFILE}（将被删除重建）dir=${PROFILE_DIR}`)
@@ -211,22 +220,31 @@ check('app 真的起来了（"a task is required" 说明装配完成并进入 ap
   /a task is required/i.test(bootText), oneLine(bootText))
 
 // 未激活的行：本插件的**五条** @deepseek-ai/dsh-agent-preset 行（Enhance + 四条角色
-// 子预设）都会因缺少 `agentPresets` 服务而 pending —— 该服务由 Web 组合提供，预设本来
-// 就只在 Web/桌面面可选，headless 组合里必然全部 pending。这是已知项，不是安装失败。
+// 子预设）此前在 headless 组合里会因缺少 `agentPresets` 服务而 pending（该服务由 Web
+// 组合提供）。0.2.3-alpha.2 起交付的 `dsh-headless` 自带注册表
+// （upgrade-guide v0.2.3-alpha.2/headless-session-preset），所以新宿主上五条预设行应当
+// **全部激活**：任何一条出现在未激活名单里都是回归，不是已知项。旧宿主保留原来的期望。
 // 注意：`preset-enhance-scout` 这些行的**行 id** 是 `preset-enhance-<role>`，preset id
 // 是 `dsh-enhance-<role>`；名单从生成器取，qa 不再自己维护一份。
-const expectedPendingPresets = ['preset-enhance', ...SUBAGENTS.map(sub => `preset-enhance-${sub.role}`)]
+const expectedPresetRows = ['preset-enhance', ...SUBAGENTS.map(sub => `preset-enhance-${sub.role}`)]
 const notActivated = [...bootText.matchAll(/^([A-Za-z0-9_-]+) \((@[^)]+)\): (.*)$/gm)]
   .map(m => ({ id: m[1], pkg: m[2], reason: m[3] }))
 check('本插件的行处于激活状态（不在未激活名单里）',
   !notActivated.some(entry => entry.id === 'dsh-enhance'),
   notActivated.map(e => `${e.id}: ${e.reason}`).join(' | '))
-const unexpected = notActivated.filter(entry => !expectedPendingPresets.includes(entry.id) || !/agentPresets/.test(entry.reason))
-const absent = expectedPendingPresets.filter(id => !notActivated.some(entry => entry.id === id))
-check('未激活的正好是等待 agentPresets 的五条预设行（headless 组合的已知项）',
-  unexpected.length === 0 && absent.length === 0,
-  [...notActivated.map(e => `${e.id} (${e.pkg}): ${e.reason}`), absent.length > 0 ? `missing: ${absent.join(', ')}` : '']
-    .filter(Boolean).join(' | '))
+if (versionAtLeast(version, '0.2.3-alpha.2')) {
+  const inactiveOurs = notActivated.filter(entry => expectedPresetRows.includes(entry.id))
+  check('五条预设行在 headless 组合里全部激活（0.2.3-alpha.2 起 headless 自带 agentPresets）',
+    inactiveOurs.length === 0,
+    inactiveOurs.map(e => `${e.id} (${e.pkg}): ${e.reason}`).join(' | ') || 'none inactive')
+} else {
+  const unexpected = notActivated.filter(entry => !expectedPresetRows.includes(entry.id) || !/agentPresets/.test(entry.reason))
+  const absent = expectedPresetRows.filter(id => !notActivated.some(entry => entry.id === id))
+  check('未激活的正好是等待 agentPresets 的五条预设行（headless 组合的已知项）',
+    unexpected.length === 0 && absent.length === 0,
+    [...notActivated.map(e => `${e.id} (${e.pkg}): ${e.reason}`), absent.length > 0 ? `missing: ${absent.join(', ')}` : '']
+      .filter(Boolean).join(' | '))
+}
 
 // ── 7. 证据与报告 ──────────────────────────────────────────────────────────────
 const failed = checks.filter(c => !c.ok)

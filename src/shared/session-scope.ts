@@ -17,10 +17,17 @@
  * @module dsh-enhance/shared/session-scope
  */
 
-/** The session-header fields that mark a delegated (subagent) session. */
+/**
+ * The session-header fields that mark a delegated (subagent) session.
+ *
+ * `origin` mirrors the host's `SessionOrigin` union (`dsh 0.3.0` added `side`
+ * and `rewind`), but only `subagent` means "delegated child": `side` is a side
+ * conversation the human opened, and `rewind` is a child that takes its
+ * source's place — both behave like ordinary user sessions here.
+ */
 export interface DelegationHeader {
   /** Durable coarse origin; `childSessionMeta` writes `'subagent'`. */
-  readonly origin?: 'subagent'
+  readonly origin?: 'subagent' | 'side' | 'rewind'
   /** Persisted recursion depth; absent for a top-level session. */
   readonly delegationDepth?: number
 }

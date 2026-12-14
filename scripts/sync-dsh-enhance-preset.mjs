@@ -121,7 +121,7 @@ export const SUBAGENTS = [
     toolName: 'subagent_task',
     presetId: 'dsh-enhance-task',
     presetName: 'Task',
-    presetDescription: 'Enhance 的执行组合：subagent_task 工具用它塑造子会话（read/glob/grep/write/edit/todo_write）。',
+    presetDescription: 'Enhance 的执行组合：subagent_task 工具用它塑造子会话（read/glob/grep/write/edit/apply_patch/todo_write）。',
     order: 14,
     fs: { read: true, readImage: false, write: true, edit: true },
     web: false,
