@@ -30,6 +30,7 @@ import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { homeProvenance, preflight, resolveQaTarget } from './dsh-launch.mjs'
+import { compareVersions } from '../scripts/host-version-watch.mjs'
 
 const ROOT = process.cwd()
 const DEFAULT_HOME = join(homedir(), '.dsh')
@@ -354,7 +355,15 @@ function finish(code) {
 step(1, total, '解析桌面宿主启动器')
 const version = oneLine(runSync(DSH_CMD, [...DSH_PREFIX, '--version']).stdout, 40)
 snapshot.hostVersion = version
-check('宿主版本可读出（桌面宿主是 0.2.x）', /^0\.2\./.test(version), version || '（读不到版本）')
+/** 版本比较的守卫：解析不了就当作不满足，绝不默认放行。 */
+function versionAtLeast(value, minimum) {
+  try {
+    return compareVersions(value, minimum) >= 0
+  } catch {
+    return false
+  }
+}
+check('宿主版本可读出（≥ 0.2.0 的行式预设注册表）', versionAtLeast(version, '0.2.0'), version || '（读不到版本）')
 console.log(`[preset-mount] 宿主版本：${version || '（未识别）'}`)
 
 // ── 2. 运行前端口自检：被占用就失败，绝不动无关进程 ────────────────────────────

@@ -34,7 +34,7 @@ dsh-enhance 不把"6 角色"扁平铺开，而是用**一份统一预设基底 +
    - `subagent_scout`（只读：read/glob/grep）—— 映射仓库、盘点文件/模块、给紧凑工作区上下文；
    - `subagent_librarian`（只读：read/glob/grep）—— 定位外部依赖源码/文档、核实事实；
    - `subagent_reviewer`（只读：read/glob/grep）—— 以实际代码为依据做审查，阻塞性/改进分级；
-   - `subagent_task`（读写：read/glob/grep/write/edit/todo_write）—— 聚焦执行一个明确小任务。
+   - `subagent_task`（读写：read/glob/grep/write/edit/apply_patch/todo_write）—— 聚焦执行一个明确小任务。
    - 通用 `subagent` / `subagent_fork`（fork 用于并行背景写者）也在 delegation 组内可用。
 3. **运行时刻律**：
    - work-rules 系统段（+ 模式 A 的 enhance-mode 常驻段）；

@@ -21,6 +21,13 @@ Detailed rationale for each decision lives in `docs/` (the ledger in
 
 ### Fixed
 
+- **宿主 0.3.0 的四处适配（2026-12-14，验收于 0.3.0-rc.1）**：`SessionHeader.origin` 新增
+  `'side' | 'rewind'`（`DelegationHeader` 放宽，委托判定仍只认 `'subagent'`）；`tool-fs.applyPatch`
+  改为跟随 `edit`，`apply_patch` 因此进入 Enhance 与 Task 的工具面——已加入 `WRITE_TOOLS`
+  写令牌守卫，Task 预设描述同步；0.2.3-alpha.2 起 `dsh-headless` 自带 `agentPresets`，headless
+  里五条预设行不再 pending，`qa:pack` 按宿主版本分流期望；两个 QA 驱动的"宿主是 0.2.x"
+  版本门改成 `≥0.2.0` 语义比较。依赖对齐 `0.3.0-rc.1` / `cordis ^4.2.0` / `schemastery ~3.20.0`。
+
 - **Enhance 预设在新宿主 0.2.2 上 broken**：`@deepseek-ai/dsh-tool-subagent-control@0.2.2`
   把 `list_agents` 合并进根插件并删除了 `./list-agents` 子路径导出；预设里那条子路径行
   import 失败（`…/list-agents: never started`），一行失败即整条预设 `broken`。改为不声明

@@ -96,13 +96,14 @@ dsh --profile <your-profile> --dump-config   # 找 "# == " 层头；层头用的
 
 > **为什么名册里还有 Scout / Librarian / Reviewer / Task（2026-10-19 起）**：dsh `0.2.1` 删除了 `@deepseek-ai/dsh-tool-subagent` 的 `persona` 与 `toolFilter` 配置字段（宿主要求把人格与工具面写进 Agent 预设，再用 `agentPreset` 选择）。于是这四条角色组合各自成为一条真实预设：它们既被 `subagent_scout` / `subagent_librarian` / `subagent_reviewer` / `subagent_task` 四个工具使用，也可以被你自己直接选中（选中即得到一个窄工具面的会话：只读或可写）。宿主会把**每一条**注册的预设都列进名册，没有隐藏字段 —— 这是机制的直接后果，不是本插件"多出四个预设"。
 
+> **0.3.0 的三处宿主变化（2026-12-14 起，已在 0.3.0-rc.1 上验收）**：① `SessionHeader.origin` 新增 `side` / `rewind`（子代理判定仍只认 `subagent`）；② `tool-fs.applyPatch` 默认跟随 `edit`，所以开着 `edit` 的工具面（Enhance 本体与 `Task` 子组合）现在也会出现 `apply_patch`——本插件已把它纳入写令牌守卫（`WRITE_TOOLS`）；③ 交付的 `dsh-headless` 自带 `agentPresets` 注册表，headless profile 里五条预设行不再是 pending。
+
 > **0.2.2 的 `list_agents` 位置变了（2026-12-07 起）**：`@deepseek-ai/dsh-tool-subagent-control` 在 `0.2.2` 把 `list_agents` 合并进**根插件**，并删除了 `./list-agents` 子路径导出；预设若还声明 `…/list-agents` 那一行，import 失败会报 `…/list-agents: never started`，**一行失败即把整条预设标成 broken**。本插件的预设已不再声明该子路径行：0.2.2+ 由根插件提供 `list_agents`；`≤0.2.1` 上只是少这一个便利工具（不破预设，与"最老宿主必须存在"的 `tool-schedule` 约束同源）。
 
 > **兼容性（必须知道）**：`@deepseek-ai/dsh-agent-preset` 只存在于 **dsh ≥ 0.2.0** 的行式预设注册表里。老 CLI（如 nvm 里的 `0.1.0-rc.6`，其机制是已退役的目录式 `dsh-agent-presets`）解析不到这一行，它会成为 inactive entry（启动时给一条告警），**不是**静默生效；本插件不为此发明条件插入机制。
 >
-> **预设只在 Web / 桌面面可选**：提供 `agentPresets` 服务的是 Web 组合（`@deepseek-ai/dsh-web-app`）。因此**纯 headless / acp / sdk 的 profile** 启动时会为本插件的**五条预设行**各打印一条
-> `preset-enhance… (@deepseek-ai/dsh-agent-preset): pending (waiting for service: agentPresets)`——
-> 这是上游那些预设行在等它们的服务，不是安装失败；插件本体在该 profile 里照常工作（工具、命令、work-rules 段都在），只是没有预设菜单可选。`pnpm qa:pack` 把"未激活的正好是这五条预设行"钉成已知项（多一条、少一条、或换别的行 pending 都会红），`pnpm qa:preset` 则在 Web 组合里断言这五条**都真的挂载成功**。
+> **预设的可选范围随宿主版本变化**：`agentPresets` 服务原先只有 Web 组合（`@deepseek-ai/dsh-web-app`）提供，所以 **≤0.2.3-alpha.1 的纯 headless / acp / sdk profile** 会为本插件的**五条预设行**各打印一条
+> `preset-enhance… (@deepseek-ai/dsh-agent-preset): pending (waiting for service: agentPresets)`——那是上游预设行在等它们的服务，不是安装失败。**0.2.3-alpha.2 起交付的 `dsh-headless` 自带该注册表**，headless 里五条预设行随之激活。`pnpm qa:pack` 按宿主版本钉住两种期望：新宿主上"五条全部激活"（任何一条 pending 即回归），旧宿主上"未激活的正好是这五条"；`pnpm qa:preset` 则在 Web/桌面组合里断言五条**都真的挂载成功**。
 
 > 工作模式 C（Advisor 目标回归）需要 `preset-advisor` 与 `prompts/agents/advisor.persona.md`，**尚未实现**（见 `docs/modes.md` §5/§7）；当前 advisor 运行时是通过插件 Config 默认开启的伴随机制，不需要预设。
 
@@ -160,7 +161,7 @@ pnpm watch:host:next  # 同一巡检的 next 通道（定时任务跟这条；�
 | `@deepseek-ai/schemastery` | `dependencies` | 上游一等公民插件也这么声明。它是**纯数据**库：宿主用全局符号 `Symbol.for('schemastery')` 判定原生 schema（`dsh-app-boot` 的 `isNativeConfigSchema`），同版本的副本是安全的。 |
 | `@deepseek-ai/cordis` | `peerDependencies`（optional） | 宿主就是 cordis，profile 永远不会去装它；我们只做**类型**导入，运行时不解析。 |
 | `@deepseek-ai/dsh-llm` | `peerDependencies`（optional） | 我们确实在运行时用它（`createUserMessage` / `BlockAssembler`），但它带**模块级身份**，一个 profile 里只能有宿主那一份。 |
-| 其它 `@deepseek-ai/dsh-*` | 仅 `devDependencies` | 纯类型导入（构建时擦除），版本对齐宿主实际携带的 `0.2.2-rc.5`（`cordis ^4.1.0`、`schemastery ~3.19.0`）。 |
+| 其它 `@deepseek-ai/dsh-*` | 仅 `devDependencies` | 纯类型导入（构建时擦除），版本对齐宿主实际携带的 `0.3.0-rc.1`（`cordis ^4.2.0`、`schemastery ~3.20.0`）。 |
 
 **绝不能**把服务类宿主包（`dsh-llm` / `dsh-agent` / `dsh-tools` / `cordis` …）写成 `dependencies`：那会在 profile 里 hoist 出第二份副本并**优先遮蔽**宿主那份，破坏模块级身份。宿主的运行时解析器本来就免费供给它们（`dsh-app-boot` 的 `createRuntimeResolution`：*"The runtime resolution supplies packages carried by the installation and selected bundles"*）。`pnpm qa:pack` 在**真 tarball 安装**上钉住了这条边界——仓库里的 `link:` 形态会掩盖它。
 

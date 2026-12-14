@@ -24,8 +24,13 @@ import { claimWriteToken, readWriteToken, releaseWriteToken } from '../features/
 /**
  * Tools that write the workspace. `todo_write` and other `*_write` helpers are
  * deliberately excluded — only file mutations take the token.
+ *
+ * `apply_patch` is here because dsh 0.2.3-alpha.2 made `tool-fs.applyPatch`
+ * default to the `edit` value: on hosts from that release on, every surface that
+ * offers `edit` also offers `apply_patch`, so leaving it out would let a second
+ * session mutate the working tree without the token.
  */
-export const WRITE_TOOLS: ReadonlySet<string> = new Set(['write', 'edit'])
+export const WRITE_TOOLS: ReadonlySet<string> = new Set(['write', 'edit', 'apply_patch'])
 
 /** Why a write was refused. */
 export interface WriteTokenDecision {

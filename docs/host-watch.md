@@ -83,6 +83,29 @@ pnpm watch:host:next                                      # 等价快捷方式�
 `docs/known-issues.md` 的 2026-12-07 基线；探针证据在本机 `.host-watch/evidence/`
 （gitignored：`preset-mount-drive.md` / `pack-install-drive.md`，摘要即上表）。
 
+### 4.1 第二轮：0.2.2-rc.5 → 0.3.0-rc.1（2026-12-14）
+
+定时任务切到 `next` 后首投判 drift（`next = 0.3.0-rc.1`），桌面端与 CLI 随后都自动升级到
+`0.3.0-rc.1`。按 §6 走完：
+
+| 门 | 结果 |
+|---|---|
+| `typecheck` / `build` | 0 / 0（typings 对齐 `0.3.0-rc.1`，`cordis ^4.2.0`、`schemastery ~3.20.0`） |
+| `node --test --test-isolation=none` | 231/231（full access 会话，之前 3 例沙箱假红消失） |
+| `check:pack` | PASS（73 个文件） |
+| `qa:pack` | 21/21（真 tarball → 一次性 profile，宿主 `0.3.0-rc.1`） |
+| `qa:preset` | 10/10（真实 `0.3.0-rc.1` 桌面宿主，`enhance` 无 `broken`，rows=31） |
+| 巡检 | 基线推进到 `0.3.0-rc.1` 后 exit 0 |
+
+抓到并修掉的三处面变化：`SessionHeader.origin` 扩为 `'subagent' | 'side' | 'rewind'`；
+`tool-fs.applyPatch` 默认跟随 `edit`（`apply_patch` 进入 Enhance/Task 工具面，已纳入写令牌
+守卫）；`dsh-headless` 自带 `agentPresets`（headless 里五条预设行不再 pending，`qa:pack`
+期望按宿主版本分流）。详见 `docs/known-issues.md` 的 2026-12-14 基线。
+
+过程注记：切 full access 之前，`.git` 的显式拒绝项让 `git switch -c` 直接失败——这正是
+§7"失败即停"的例子（当时停在分支创建步、未改源码）；用户在会话里切到完全权限后同一命令
+成功。**未闭环**：浏览器半边（Plugins 面板配置卡）未真机点开验证。
+
 ## 5. 接线：让巡检自动触发 Coding 修正
 
 ### 5.1 W1 — 原生 DSH 定时任务（推荐）
@@ -225,6 +248,8 @@ if ($LASTEXITCODE -eq 10) {
 - 2026-12-08：定时任务首次自动投递（DSH 停机期间错过 09:30，启动后补投）→ `NO-OP`：
   `latest = verified = 0.2.2-rc.5`（evidence `.host-watch/evidence/2026-12-08-latest.json`），
   未改代码。
+- 2026-12-14（第二轮）：`next = 0.3.0-rc.1` 触发并按 §6 完成跨次升级（4 处适配、门禁全绿、
+  基线 `--accept 0.3.0-rc.1`），记录见 §4.1。
 - 2026-12-14：定时巡检通道切到 `next`（`--channel next`）。理由：dsh 仍在内测，`latest` 可能缺失/
   滞后，而桌面端与 CLI 推给用户的是 `next`。当日 `next = 0.3.0-rc.1`（`latest = 0.2.2-rc.5` 已是
   基线）；脚本默认值与手动命令不变，新增 `pnpm watch:host:next`。

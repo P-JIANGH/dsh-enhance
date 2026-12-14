@@ -157,12 +157,15 @@ function deps (state, claimResult = true) {
   }
 }
 
-test('[write-token-guard] 只拦 write/edit，todo_write 不受影响', () => {
-  assert.deepEqual([...WRITE_TOOLS].sort(), ['edit', 'write'])
+test('[write-token-guard] 只拦文件写入（write/edit/apply_patch），todo_write 不受影响', () => {
+  // dsh 0.2.3-alpha.2 起 tool-fs.applyPatch 默认跟随 edit：任何开着 edit 的工具面都会
+  // 出现 apply_patch，所以它必须和 write/edit 一样受"一个工作区一个写者"约束。
+  assert.deepEqual([...WRITE_TOOLS].sort(), ['apply_patch', 'edit', 'write'])
   const d = deps({ ...ACTIVE_WORK, exec_holder: 'other' })
   assert.equal(decideWriteToken({ name: 'todo_write', cwd: '/r', sessionId: 's1' }, d).ok, true)
   assert.equal(decideWriteToken({ name: 'read', cwd: '/r', sessionId: 's1' }, d).ok, true)
   assert.equal(decideWriteToken({ name: 'write', cwd: '/r', sessionId: 's1' }, d).ok, false)
+  assert.equal(decideWriteToken({ name: 'apply_patch', cwd: '/r', sessionId: 's1' }, d).ok, false)
 })
 
 test('[write-token-guard] 没有活跃 work → 放行（不用 boulder 的会话不受影响）', () => {
