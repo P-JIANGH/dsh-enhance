@@ -27,16 +27,24 @@ dsh 本体（npm `@deepseek-ai/dsh`）是 Electron 自动更新的：`0.2.1` 删
 | 钉版本 | `package.json` 的 `devDependencies` | 编译/类型对齐用的 `@deepseek-ai/*` 版本，**可能故意落后**（见 known-issues：0.2.1 修复时仍钉 0.2.0-rc.2），不参与 drift 判定 |
 | 本机宿主 | 桌面端 `FileVersion` / `dsh --version` | 实际在跑的版本，可能领先或落后于 registry；修正会话要先确认它 |
 
-版本来源：npm registry 的 dist-tags。默认看 `latest`；`next` / `alpha` 需要显式 `--channel`
+版本来源：npm registry 的 dist-tags。脚本默认看 `latest`；`next` / `alpha` 需要显式 `--channel`
 （alpha 不应被当作正式版本自动触发修正）。registry 顺序是 npmmirror → npmjs，可用
 `--registry` 换成任一镜像。
+
+**本仓库的定时巡检固定走 `next`**（2026-12-14 起）：dsh 仍在内测，`latest` 可能缺失或滞后；
+桌面端与 CLI 推给用户的是 `next` 上的版本，所以巡检要跟着 `next` 走（`--channel next`）。
+脚本默认值不变——手动 `pnpm watch:host` 仍看 `latest`，看内测主线用 `pnpm watch:host:next`。
+基线始终记录"最后一次完整验收通过的版本"（与通道无关）：若 `next` 的版本先被 `--accept` 进基线，
+之后 `latest` 落后于基线只会判 `registry-behind`（退出码 0），不会误报 drift。
 
 ## 3. 脚本契约
 
 ```sh
-node scripts/host-version-watch.mjs          # 人类可读
-node scripts/host-version-watch.mjs --json   # 定时任务/报告用
-pnpm watch:host                              # 等价快捷方式
+node scripts/host-version-watch.mjs                       # 人类可读（latest）
+node scripts/host-version-watch.mjs --json                # 定时任务/报告用
+node scripts/host-version-watch.mjs --channel next --json  # 内测主线（定时任务实际用的）
+pnpm watch:host                                           # 等价快捷方式（latest）
+pnpm watch:host:next                                      # 等价快捷方式（next）
 ```
 
 | 退出码 | 含义 | 巡检会话该做什么 |
@@ -90,11 +98,11 @@ pnpm watch:host                              # 等价快捷方式
 
 ```text
 每日 dsh 宿主版本巡检（dsh-enhance 仓库；工作目录 = 本会话 cwd）。只做巡检与必要时修正，不做无关工作。
-1. 运行 node scripts/host-version-watch.mjs --json，按退出码分流：
+1. 运行 node scripts/host-version-watch.mjs --channel next --json，按退出码分流：
    0  → 本轮结束，只回一行：NO-OP dsh <latest>（verified <verified>）。
    2  → 巡检失败：回一行原因 + 输出，结束；不要改代码。
    10 → 有新宿主版本，进入第 2 步。
-2. 严格按 docs/host-watch.md §6 的 Coding 修正 runbook 执行；任何门失败且无法快速定位时停在该步并报告，不要为了让测试变绿去改测试或放宽断言。
+2. 严格按 docs/host-watch.md §6 的 Coding 修正 runbook 执行；沙箱内跑门禁的环境要求见 §6 第 7 步末段。任何门失败且无法快速定位时停在该步并报告，不要为了让测试变绿去改测试或放宽断言。
 3. 修改只在分支 host-upgrade/<version> 上；禁止 push、禁止发布、禁止改真实 profile。只有 §6 第 10 步条件满足时才执行 --accept。
 4. 中文报告，首行 HOST-WATCH <version> DRIFT / HOST-WATCH <version> NO-OP；结尾给下一步建议与未闭环项。
 ```
@@ -104,6 +112,10 @@ pnpm watch:host                              # 等价快捷方式
 cwd=`F:\oh-my-dsh` 与 `ptc` 预设），首跑 2026-12-08 09:30。改时间/改提示词/删除用
 `schedule_edit`。
 
+**2026-12-14 调整**：提示词第 1 步改为 `--channel next --json`（理由见 §2）。改动只动
+prompt，`rrule` / `target` / cwd 不变；同一天 `next` 已是 `0.3.0-rc.1`（基线
+`0.2.2-rc.5`），所以下一次投递会直接判 drift 并进入 §6。
+
 成本与前提：无事之日 ≈ 一次很短的新会话（跑脚本 + 一行 NO-OP）；drift 日才真正耗 token。
 **需要 DSH 当时在运行**（桌面端或 web 后端）；停机期间只补投最近一次。
 
@@ -112,8 +124,8 @@ cwd=`F:\oh-my-dsh` 与 `ptc` 预设），首跑 2026-12-08 09:30。改时间/改
 Windows 计划任务（或 cron）每天直接跑检测器，只有退出码 10 时才起一个 headless 会话：
 
 ```powershell
-# 触发条件：退出码 10
-node F:\oh-my-dsh\scripts\host-version-watch.mjs --json
+# 触发条件：退出码 10（定时巡检跟 next 通道，见 §2）
+node F:\oh-my-dsh\scripts\host-version-watch.mjs --channel next --json
 if ($LASTEXITCODE -eq 10) {
   dsh headless "按 F:\oh-my-dsh\docs\host-watch.md §6 修正 dsh 宿主新版本的兼容问题"
 }
@@ -191,6 +203,10 @@ if ($LASTEXITCODE -eq 10) {
 - **不自动发布**：发布是 `docs/releasing.md` 的人工门（tag 只钉 CI 绿的提交、附件字节核验）。
 - **不自动改本机 profile**：P0-15 的教训是"包名 / 安装名错配会静默让设置面消失"；
   profile 变更必须人工确认。
+- **`.git` 可能不可写**（2026-12-14 实测）：本机 `.git` 上有一条针对当前用户的显式拒绝项，
+  沙箱会话里 `git add/commit/branch` 报 `Unable to create '.git/index.lock': Permission denied`。
+  这时**不要**改权限或绕过，停在 §6 第 11 步"提交与交回"，把改动留在工作区并报告，
+  由用户在普通终端提交。
 - **失败即停**：任何门红且 30 分钟内无法定位，保留分支与日志、报告"需要人工"；
   不要降级基线、不要跳过 qa 门。
 
@@ -209,3 +225,6 @@ if ($LASTEXITCODE -eq 10) {
 - 2026-12-08：定时任务首次自动投递（DSH 停机期间错过 09:30，启动后补投）→ `NO-OP`：
   `latest = verified = 0.2.2-rc.5`（evidence `.host-watch/evidence/2026-12-08-latest.json`），
   未改代码。
+- 2026-12-14：定时巡检通道切到 `next`（`--channel next`）。理由：dsh 仍在内测，`latest` 可能缺失/
+  滞后，而桌面端与 CLI 推给用户的是 `next`。当日 `next = 0.3.0-rc.1`（`latest = 0.2.2-rc.5` 已是
+  基线）；脚本默认值与手动命令不变，新增 `pnpm watch:host:next`。

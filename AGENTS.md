@@ -53,7 +53,8 @@ pnpm check:pack     # npm pack payload shape (required files present, deleted so
 pnpm qa:pack        # pack-install acceptance, zero tokens: real tarball → throwaway profile → assertions
 pnpm qa:preset      # preset-mount acceptance, zero tokens: real host + probe — the 'enhance' preset must not be broken
 pnpm sync:enhance-preset   # regenerate cordis.patch.yml after persona edits
-pnpm watch:host     # host-version patrol, zero tokens: exit 10 = a newer dsh host → docs/host-watch.md
+pnpm watch:host     # host-version patrol (latest channel), zero tokens: exit 10 = a newer dsh host → docs/host-watch.md
+pnpm watch:host:next  # same patrol on the next channel — the one the schedule tracks (beta host)
 ```
 
 - **Tools must declare full `output.schema`.** A tool whose `execute` returns fields that `output.schema` does not cover is rejected by the harness ("returned invalid output") and breaks real sessions. When changing a tool's return shape, update the schema and add a case in `tests/tool-output-schema.test.mjs` (it runs the tool against a real schema check).

@@ -30,6 +30,7 @@
     "prepare": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "watch:host": "node scripts/host-version-watch.mjs",
+    "watch:host:next": "node scripts/host-version-watch.mjs --channel next",
     "sync:enhance-preset": "node scripts/sync-dsh-enhance-preset.mjs",
     "test": "node --test",
     "test:gate": "node --test tests/delivery-gate.test.mjs",

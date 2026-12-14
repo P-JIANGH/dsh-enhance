@@ -149,7 +149,8 @@ pnpm typecheck
 pnpm test           # node --test
 pnpm sync:enhance-preset   # 从 dsh-enhance persona + 子代理行重新生成 cordis.patch.yml
 pnpm qa:pack        # 打包安装验收（零 token）：真 tarball → 一次性 profile → 断言装配与模块加载
-pnpm watch:host     # 宿主版本巡检（零 token）：exit 10 = dsh 宿主有新版本 → docs/host-watch.md
+pnpm watch:host     # 宿主版本巡检（零 token，latest 通道）：exit 10 = dsh 宿主有新版本 → docs/host-watch.md
+pnpm watch:host:next  # 同一巡检的 next 通道（定时任务跟这条；内测期桌面/CLI 推的是 next）
 ```
 
 包是 ESM。**依赖规则**（改 manifest 前先读这条，它是有依据的约定而不是偏好）：
