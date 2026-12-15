@@ -125,7 +125,7 @@ pnpm watch:host:next                                      # 等价快捷方式�
    0  → 本轮结束，只回一行：NO-OP dsh <latest>（verified <verified>）。
    2  → 巡检失败：回一行原因 + 输出，结束；不要改代码。
    10 → 有新宿主版本，进入第 2 步。
-2. 严格按 docs/host-watch.md §6 的 Coding 修正 runbook 执行；沙箱内跑门禁的环境要求见 §6 第 7 步末段。任何门失败且无法快速定位时停在该步并报告，不要为了让测试变绿去改测试或放宽断言。
+2. 按 docs/host-watch.md §6 第 1 步读取上游变更，判断是否触及本项目使用的面（事件、服务、配置字段、预设行、工具行、依赖）。无关：不动源码，按 §6 第 3–7 步跑完门禁确认无回归，全绿后按第 10 步 --accept 推进基线并结束；有关：严格按 §6 的 Coding 修正 runbook 执行（沙箱内跑门禁的环境要求见 §6 第 7 步末段）。任何门失败且无法快速定位时停在该步并报告，不要为了让测试变绿去改测试或放宽断言。
 3. 修改只在分支 host-upgrade/<version> 上；禁止 push、禁止发布、禁止改真实 profile。只有 §6 第 10 步条件满足时才执行 --accept。
 4. 中文报告，首行 HOST-WATCH <version> DRIFT / HOST-WATCH <version> NO-OP；结尾给下一步建议与未闭环项。
 ```
@@ -134,6 +134,10 @@ pnpm watch:host:next                                      # 等价快捷方式�
 `DTSTART;TZID=Asia/Shanghai:20261208T093000` + 每日，`target=new_once`（捕获创建时会话的
 cwd=`<repo>` 与 `ptc` 预设），首跑 2026-12-08 09:30。改时间/改提示词/删除用
 `schedule_edit`。
+
+**2026-12-15 重建**：`schedule-8c3511ab-e461-4e36-904e-3767f1c65ad2`，同一 rrule / `new_once`
+（捕获本会话 cwd（仓库根）与 `cordis` 预设），首跑 2026-12-16 09:30（Asia/Shanghai）。
+prompt 同步加入"无关则不动源码、跑完门禁后推进基线"的分支（见上方代码块）。
 
 **2026-12-14 调整**：提示词第 1 步改为 `--channel next --json`（理由见 §2）。改动只动
 prompt，`rrule` / `target` / cwd 不变；同一天 `next` 已是 `0.3.0-rc.1`（基线
@@ -184,6 +188,9 @@ if ($LASTEXITCODE -eq 10) {
    `@deepseek-ai/dsh-agent`、`dsh-agent-preset`、`dsh-tool-subagent`、`dsh-tool-fs`、
    `dsh-tools`、`dsh-session` 的版本与 dist-tags。需要读源码时 `npm pack` 解包到
    `.host-watch/upstream/`（该目录已在 .gitignore），不要解进仓库源码树。
+   读完后先判断这些差异是否触及本插件使用的面（事件、服务、配置字段、预设行、工具行、依赖）：
+   **无关** → 不修改源码，执行第 3–7 步门禁确认无回归，全绿后执行第 10 步推进基线并结束；
+   **有关** → 继续第 2 步及之后的 Coding 修正。
 2. **对齐编译版本**：把 `devDependencies` 里的 `@deepseek-ai/dsh-*` 提到新宿主版本
    （`pnpm add -D ...@<v>`），`pnpm install`。
 3. **类型与事件契约**：`pnpm typecheck`；失败项通常是上游改名/删除的 Config 字段或事件——
