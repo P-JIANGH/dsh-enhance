@@ -176,10 +176,9 @@ test('no row names the retired tool-subagent-control/list-agents subpath (0.2.2 
  *    fail activation with "$.prefix missing required value";
  *  - the Web/desktop surface disables the host-plane `agent-instructions` row,
  *    so a preset that omits it loses the AGENTS.md chain;
- *  - `workflow-worker-thread` is not the shipped engine row (the shipped
- *    `standard`/`ptc` presets use `workflow-ptc`) and a stale copy in a profile
- *    resolves to 0.1.x, gets disabled by the compatibility preflight, and
- *    leaves `tool-workflow` waiting for `workflowEngine` forever;
+ *  - dsh 0.4.0-alpha.1 removed the workflow/Ralph tools and their engine, so
+ *    the retired `workflow-ptc`, `tool-workflow`, `workflow-worker-thread` rows
+ *    and their `workflowEngine` isolation must stay out of the preset;
  *  - 0.2.1's shipped `standard` composition added `time-context`,
  *    `tool-schedule`, `command-goal` and `present`, and dropped the persona's
  *    `{{cwd}}` suffix (the runtime context carries the working directory). We
@@ -201,8 +200,9 @@ test('preset rows keep the shapes the live runtime accepts (persona prefix, agen
   assert.match(bundle, /^ {8}- id: command-goal$/m, `${name}: 0.2.1 command-goal row present`)
   assert.match(bundle, /^ {8}- id: present$/m, `${name}: 0.2.1 present row present`)
   assert.doesNotMatch(bundle, /dsh-tool-schedule/, `${name}: tool-schedule has no 0.2.0-rc.2 build; keep the preset loadable on 0.2.0 hosts`)
-  assert.match(bundle, /name: '@deepseek-ai\/dsh-workflow-ptc'/, `${name}: shipped workflow engine row`)
-  assert.doesNotMatch(bundle, /dsh-workflow-worker-thread/, `${name}: stale worker-thread row must not come back`)
+  assert.doesNotMatch(bundle, /@deepseek-ai\/dsh-(?:workflow-ptc|tool-workflow|workflow-worker-thread)/,
+    `${name}: 0.4.0-alpha.1 removed the workflow/Ralph tools; a row naming a missing package breaks the preset`)
+  assert.doesNotMatch(bundle, /workflowEngine\s*:/, `${name}: the retired workflow engine isolation must stay out`)
 })
 
 /**

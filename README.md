@@ -98,6 +98,7 @@ dsh --profile <your-profile> --dump-config   # 找 "# == " 层头；层头用的
 
 > **0.3.0 的三处宿主变化（2026-12-14 起，已在 0.3.0-rc.1 上验收）**：① `SessionHeader.origin` 新增 `side` / `rewind`（子代理判定仍只认 `subagent`）；② `tool-fs.applyPatch` 默认跟随 `edit`，所以开着 `edit` 的工具面（Enhance 本体与 `Task` 子组合）现在也会出现 `apply_patch`——本插件已把它纳入写令牌守卫（`WRITE_TOOLS`）；③ 交付的 `dsh-headless` 自带 `agentPresets` 注册表，headless profile 里五条预设行不再是 pending。
 
+> **0.4.0-alpha.1 移除了 workflow/Ralph 工具（2026-12-24 起；devDependencies 对齐 `0.4.0-alpha.1`，巡检基线仍为 `0.3.0-rc.5`）**：上游删除了 `workflow` 与 `ralph` 工具、执行引擎及 `workflowEngine` 隔离，也不再为 `@deepseek-ai/dsh-workflow-ptc` / `@deepseek-ai/dsh-tool-workflow` 发布 0.4.x 构建。预设若还声明这些行会报 `never started`，一行失败即让整条 Enhance 预设 `broken`。本插件已移除这两行与 delegation 组的 `workflowEngine` 隔离并展平 delegation 子行（预设行数 31 → 29）。
 > **0.2.2 的 `list_agents` 位置变了（2026-12-07 起）**：`@deepseek-ai/dsh-tool-subagent-control` 在 `0.2.2` 把 `list_agents` 合并进**根插件**，并删除了 `./list-agents` 子路径导出；预设若还声明 `…/list-agents` 那一行，import 失败会报 `…/list-agents: never started`，**一行失败即把整条预设标成 broken**。本插件的预设已不再声明该子路径行：0.2.2+ 由根插件提供 `list_agents`；`≤0.2.1` 上只是少这一个便利工具（不破预设，与"最老宿主必须存在"的 `tool-schedule` 约束同源）。
 
 > **兼容性（必须知道）**：`@deepseek-ai/dsh-agent-preset` 只存在于 **dsh ≥ 0.2.0** 的行式预设注册表里。老 CLI（如 nvm 里的 `0.1.0-rc.6`，其机制是已退役的目录式 `dsh-agent-presets`）解析不到这一行，它会成为 inactive entry（启动时给一条告警），**不是**静默生效；本插件不为此发明条件插入机制。
@@ -161,7 +162,7 @@ pnpm watch:host:next  # 同一巡检的 next 通道（定时任务跟这条；�
 | `@deepseek-ai/schemastery` | `dependencies` | 上游一等公民插件也这么声明。它是**纯数据**库：宿主用全局符号 `Symbol.for('schemastery')` 判定原生 schema（`dsh-app-boot` 的 `isNativeConfigSchema`），同版本的副本是安全的。 |
 | `@deepseek-ai/cordis` | `peerDependencies`（optional） | 宿主就是 cordis，profile 永远不会去装它；我们只做**类型**导入，运行时不解析。 |
 | `@deepseek-ai/dsh-llm` | `peerDependencies`（optional） | 我们确实在运行时用它（`createUserMessage` / `BlockAssembler`），但它带**模块级身份**，一个 profile 里只能有宿主那一份。 |
-| 其它 `@deepseek-ai/dsh-*` | 仅 `devDependencies` | 纯类型导入（构建时擦除），版本对齐宿主实际携带的 `0.3.0-rc.1`（`cordis ^4.2.0`、`schemastery ~3.20.0`）。 |
+| 其它 `@deepseek-ai/dsh-*` | 仅 `devDependencies` | 纯类型导入（构建时擦除），版本对齐宿主实际携带的 `0.4.0-alpha.1`（`cordis ^4.2.2-alpha.3`、`schemastery ~3.20.2-alpha.3`）。 |
 
 **绝不能**把服务类宿主包（`dsh-llm` / `dsh-agent` / `dsh-tools` / `cordis` …）写成 `dependencies`：那会在 profile 里 hoist 出第二份副本并**优先遮蔽**宿主那份，破坏模块级身份。宿主的运行时解析器本来就免费供给它们（`dsh-app-boot` 的 `createRuntimeResolution`：*"The runtime resolution supplies packages carried by the installation and selected bundles"*）。`pnpm qa:pack` 在**真 tarball 安装**上钉住了这条边界——仓库里的 `link:` 形态会掩盖它。
 

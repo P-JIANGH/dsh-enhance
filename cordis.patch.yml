@@ -392,63 +392,49 @@
                 headChars: 4096
                 tailChars: 1024
 
-        - id: delegation
-          name: cordis:group
-          group: true
-          isolate:
-            workflowEngine: true
+        - id: tool-subagent-control
+          name: '@deepseek-ai/dsh-tool-subagent-control'
+
+        - id: tool-subagent
+          name: '@deepseek-ai/dsh-tool-subagent'
           config:
-            - id: tool-subagent-control
-              name: '@deepseek-ai/dsh-tool-subagent-control'
+            provider: spawn
+            toolName: subagent
 
-            - id: tool-subagent
-              name: '@deepseek-ai/dsh-tool-subagent'
-              config:
-                provider: spawn
-                toolName: subagent
+        - id: tool-subagent-fork
+          name: '@deepseek-ai/dsh-tool-subagent'
+          config:
+            provider: fork
+            toolName: subagent_fork
 
-            - id: tool-subagent-fork
-              name: '@deepseek-ai/dsh-tool-subagent'
-              config:
-                provider: fork
-                toolName: subagent_fork
-
-            # dsh-enhance-scoped subagent: scout (composition: dsh-enhance-scout)
-            - id: dsh-enhance-subagent-scout
-              name: '@deepseek-ai/dsh-tool-subagent'
-              config:
-                provider: spawn
-                toolName: subagent_scout
-                agentPreset: dsh-enhance-scout
-            # dsh-enhance-scoped subagent: librarian (composition: dsh-enhance-librarian)
-            - id: dsh-enhance-subagent-librarian
-              name: '@deepseek-ai/dsh-tool-subagent'
-              config:
-                provider: spawn
-                toolName: subagent_librarian
-                agentPreset: dsh-enhance-librarian
-            # dsh-enhance-scoped subagent: reviewer (composition: dsh-enhance-reviewer)
-            - id: dsh-enhance-subagent-reviewer
-              name: '@deepseek-ai/dsh-tool-subagent'
-              config:
-                provider: spawn
-                toolName: subagent_reviewer
-                agentPreset: dsh-enhance-reviewer
-            # dsh-enhance-scoped subagent: task (composition: dsh-enhance-task)
-            - id: dsh-enhance-subagent-task
-              name: '@deepseek-ai/dsh-tool-subagent'
-              config:
-                provider: spawn
-                toolName: subagent_task
-                agentPreset: dsh-enhance-task
-
-            - id: workflow-ptc
-              name: '@deepseek-ai/dsh-workflow-ptc'
-              config:
-                provider: spawn
-
-            - id: tool-workflow
-              name: '@deepseek-ai/dsh-tool-workflow'
+        # dsh-enhance-scoped subagent: scout (composition: dsh-enhance-scout)
+        - id: dsh-enhance-subagent-scout
+          name: '@deepseek-ai/dsh-tool-subagent'
+          config:
+            provider: spawn
+            toolName: subagent_scout
+            agentPreset: dsh-enhance-scout
+        # dsh-enhance-scoped subagent: librarian (composition: dsh-enhance-librarian)
+        - id: dsh-enhance-subagent-librarian
+          name: '@deepseek-ai/dsh-tool-subagent'
+          config:
+            provider: spawn
+            toolName: subagent_librarian
+            agentPreset: dsh-enhance-librarian
+        # dsh-enhance-scoped subagent: reviewer (composition: dsh-enhance-reviewer)
+        - id: dsh-enhance-subagent-reviewer
+          name: '@deepseek-ai/dsh-tool-subagent'
+          config:
+            provider: spawn
+            toolName: subagent_reviewer
+            agentPreset: dsh-enhance-reviewer
+        # dsh-enhance-scoped subagent: task (composition: dsh-enhance-task)
+        - id: dsh-enhance-subagent-task
+          name: '@deepseek-ai/dsh-tool-subagent'
+          config:
+            provider: spawn
+            toolName: subagent_task
+            agentPreset: dsh-enhance-task
 
         - id: tool-ask-user
           name: '@deepseek-ai/dsh-tool-ask-user'

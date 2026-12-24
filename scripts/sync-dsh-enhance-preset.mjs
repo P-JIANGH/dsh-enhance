@@ -68,9 +68,10 @@ export const MAIN = {
  * Each entry renders **two** rows: a child `@deepseek-ai/dsh-agent-preset`
  * carrying the role's persona single-source and its tool surface, and a
  * `@deepseek-ai/dsh-tool-subagent` tool row that selects that preset with
- * `agentPreset`. Both belong inside the parent preset's `delegation` group so
- * the tool rows share its isolate realm and the host `subagents` registry with
- * the generic `subagent` tool.
+ * `agentPreset`. Both are plain rows in the parent preset's plugin list; the
+ * host `subagents` registry is shared with the generic `subagent` tool. The
+ * former `delegation` isolate group existed only for the workflow engine,
+ * which dsh 0.4.0-alpha.1 removed.
  *
  * `fs` maps onto `@deepseek-ai/dsh-tool-fs`'s `read`/`readImage`/`write`/`edit`
  * switches and `web`/`todo` onto `@deepseek-ai/dsh-tool-web`'s `search` (fetch
@@ -160,13 +161,13 @@ export function indentBlock(block, indent) {
  */
 export function subagentRow(sub) {
   return [
-    `    # dsh-enhance-scoped subagent: ${sub.role} (composition: ${sub.presetId})`,
-    `    - id: dsh-enhance-subagent-${sub.role}`,
-    "      name: '@deepseek-ai/dsh-tool-subagent'",
-    '      config:',
-    '        provider: spawn',
-    `        toolName: ${sub.toolName}`,
-    `        agentPreset: ${sub.presetId}`,
+    `# dsh-enhance-scoped subagent: ${sub.role} (composition: ${sub.presetId})`,
+    `- id: dsh-enhance-subagent-${sub.role}`,
+    "  name: '@deepseek-ai/dsh-tool-subagent'",
+    '  config:',
+    '    provider: spawn',
+    `    toolName: ${sub.toolName}`,
+    `    agentPreset: ${sub.presetId}`,
   ].join('\n')
 }
 
@@ -292,8 +293,9 @@ export function presetRow(meta, pluginsFlat) {
 /**
  * The model-facing tool-plane rows every session on `dsh-enhance` needs.
  * Mirrors the shipped `standard` preset's tool skeleton
- * (`dsh-web-app/presets/standard.patch.yml` on 0.2.2). The dsh-enhance-specific
- * subagents are appended inside the delegation group.
+ * (`dsh-web-app/presets/standard.patch.yml`, which no longer uses a delegation
+ * group on 0.4.0-alpha.1). The dsh-enhance-specific subagent rows are appended
+ * as ordinary rows.
  * Returned flat (0-indent); the caller re-indents the whole block.
  */
 function toolPlane(subagentRows) {
@@ -372,15 +374,9 @@ function toolPlane(subagentRows) {
     // ── compaction ──────────────────────────────────────────────────────────
     ...compactionGroup(),
     '',
-    // ── delegation and workflows ────────────────────────────────────────────
-    '- id: delegation',
-    '  name: cordis:group',
-    '  group: true',
-    '  isolate:',
-    '    workflowEngine: true',
-    '  config:',
-    '    - id: tool-subagent-control',
-    "      name: '@deepseek-ai/dsh-tool-subagent-control'",
+    // ── delegation ──────────────────────────────────────────────────────────
+    '- id: tool-subagent-control',
+    "  name: '@deepseek-ai/dsh-tool-subagent-control'",
     '',
     // `list_agents` used to be its own subpath plugin
     // (`@deepseek-ai/dsh-tool-subagent-control/list-agents`, exported through
@@ -398,36 +394,25 @@ function toolPlane(subagentRows) {
     // `standard` row carries neither it nor `modelSelectionSettings` for us:
     // this plugin deliberately keeps the child route inherited instead of
     // exposing the Host's child-model picker.
-    '    - id: tool-subagent',
-    "      name: '@deepseek-ai/dsh-tool-subagent'",
-    '      config:',
-    '        provider: spawn',
-    '        toolName: subagent',
+    '- id: tool-subagent',
+    "  name: '@deepseek-ai/dsh-tool-subagent'",
+    '  config:',
+    '    provider: spawn',
+    '    toolName: subagent',
     '',
-    '    - id: tool-subagent-fork',
-    "      name: '@deepseek-ai/dsh-tool-subagent'",
-    '      config:',
-    '        provider: fork',
-    '        toolName: subagent_fork',
+    '- id: tool-subagent-fork',
+    "  name: '@deepseek-ai/dsh-tool-subagent'",
+    '  config:',
+    '    provider: fork',
+    '    toolName: subagent_fork',
     '',
     ...subagentRows,
     '',
-    // The workflow engine the delegation realm isolates. The shipped
-    // `standard`/`ptc` presets use `@deepseek-ai/dsh-workflow-ptc` here; the
-    // pre-row generator named `@deepseek-ai/dsh-workflow-worker-thread`, which
-    // is not the shipped row and — as the real-runtime probe found — resolves
-    // to a stale 0.1.x copy in a profile that still carries one, gets disabled
-    // by the compatibility preflight, and leaves `tool-workflow` permanently
-    // waiting for `workflowEngine` (which makes the whole preset unusable:
-    // `agent-presets/invalid`). Mirror the shipped preset instead.
-    '    - id: workflow-ptc',
-    "      name: '@deepseek-ai/dsh-workflow-ptc'",
-    '      config:',
-    '        provider: spawn',
-    '',
-    '    - id: tool-workflow',
-    "      name: '@deepseek-ai/dsh-tool-workflow'",
-    '',
+    // dsh 0.4.0-alpha.1 removes the workflow and Ralph tools, their engine,
+    // and the `workflowEngine` isolation. The retired `workflow-ptc` and
+    // `tool-workflow` rows make the whole preset broken there (`never
+    // started`); do not re-add them. See the workflow-ralph-removal guide.
+    //
     // ── remaining model-facing rows ─────────────────────────────────────────
     '- id: tool-ask-user',
     "  name: '@deepseek-ai/dsh-tool-ask-user'",

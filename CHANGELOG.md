@@ -21,6 +21,12 @@ Detailed rationale for each decision lives in `docs/` (the ledger in
 
 ### Fixed
 
+- **宿主 0.4.0-alpha.1 移除了 workflow/Ralph 工具**（验收于 2026-12-24）：上游停止发布
+  `@deepseek-ai/dsh-workflow-ptc` / `@deepseek-ai/dsh-tool-workflow` 的 0.4.x 构建并移除
+  `workflowEngine` 隔离，预设里的 `workflow-ptc`、`tool-workflow` 行在真机上报 `never started`，
+  整条 Enhance 预设 `broken`。已从生成器与 `cordis.patch.yml` 删除这两行与 isolation 并展平
+  delegation 分组（预设行数 31 → 29）；`tests/presets-pin.test.mjs` 改为钉住这些退役行不再出现，
+  并明确禁止 `workflowEngine` 隔离回归。
 - **宿主 0.3.0 的四处适配（2026-12-14，验收于 0.3.0-rc.1）**：`SessionHeader.origin` 新增
   `'side' | 'rewind'`（`DelegationHeader` 放宽，委托判定仍只认 `'subagent'`）；`tool-fs.applyPatch`
   改为跟随 `edit`，`apply_patch` 因此进入 Enhance 与 Task 的工具面——已加入 `WRITE_TOOLS`
@@ -30,6 +36,9 @@ Detailed rationale for each decision lives in `docs/` (the ledger in
 
 ### Changed
 
+- `devDependencies` 的 `@deepseek-ai/dsh-*` 从 `0.3.0-rc.1` 对齐到 `0.4.0-alpha.1`
+  （`cordis ^4.2.2-alpha.3`、`schemastery ~3.20.2-alpha.3`），`pnpm-lock.yaml` 与
+  `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 同步。
 - `devDependencies` 的 `@deepseek-ai/dsh-*` 从 `0.2.2-rc.5` 对齐到 `0.3.0-rc.1`
   （`cordis ^4.2.0`、`schemastery ~3.20.0`），`pnpm-lock.yaml` 同步。
 
