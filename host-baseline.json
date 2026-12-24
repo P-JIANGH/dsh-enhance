@@ -1,6 +1,6 @@
 {
-  "verifiedHost": "0.3.0-rc.4",
-  "verifiedAt": "2026-12-18",
+  "verifiedHost": "0.3.0-rc.5",
+  "verifiedAt": "2026-12-24",
   "evidence": "docs/known-issues.md 2026-12-14 基线：真机 qa:preset 10/10（0.3.0-rc.1 桌面宿主，enhance 无 broken，rows=31）+ qa:pack 21/21 + typecheck/build/231 单测；CHANGELOG Unreleased",
   "note": "最后一次完整验收通过的 dsh 宿主版本。只在 docs/host-watch.md §6 的所有门全绿后，由巡检会话执行 node scripts/host-version-watch.mjs --accept <version> 推进；不要手改。"
 }
