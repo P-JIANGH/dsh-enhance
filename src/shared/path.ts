@@ -40,7 +40,10 @@ export function realPath(p: string): string {
   const suffix: string[] = []
   for (;;) {
     try {
-      const real = realpathSync(cursor)
+      // `native` resolves Windows 8.3 short names (e.g. `RUNNER~1`) to the
+      // long spelling, so the same directory compares equal regardless of how
+      // its path was passed in or written by another tool.
+      const real = realpathSync.native(cursor)
       return suffix.length > 0 ? path.join(real, ...suffix.reverse()) : real
     } catch {
       const parent = path.dirname(cursor)
