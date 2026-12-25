@@ -2,9 +2,7 @@
 //
 // 背景：ENHANCE_MODE_TEXT 是为了「运行时不依赖打包后的文件布局」而从
 // prompts/modes/enhance-mode.md 镜像出来的常量。镜像一旦与源稿漂移，模型看到的
-// 契约就不再是审查过的那一份——历史上漂移过一次（丢了「列成问题清单请用户确认」
-// 「上下文/会话记录不一定是事实」与结尾指向 review 文档的一句），所以这里是
-// 逐字 pin，而不是「大致包含」。
+// 契约就不再是审查过的那一份，所以这里是逐字 pin，而不是「大致包含」。
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -35,11 +33,13 @@ test('[enhance-mode] ENHANCE_MODE_TEXT 与 prompts/modes/enhance-mode.md 逐字�
   )
 })
 
-test('[enhance-mode] 契约包含关键纪律句与结尾的 review 指向（漂移回归钉）', () => {
-  // 这几个片段正是历史漂移中丢失的部分。
-  assert.match(ENHANCE_MODE_TEXT, /列成问题清单请用户确认/)
-  assert.match(ENHANCE_MODE_TEXT, /上下文\/会话记录不一定是事实/)
-  assert.match(ENHANCE_MODE_TEXT, /docs\/prompts-review\/enhance-mode-review\.md/)
+test('[enhance-mode] 契约保留 FDE 护栏且不依赖未打包文档（漂移回归钉）', () => {
+  assert.match(ENHANCE_MODE_TEXT, /能自行查证的事实先自己查/)
+  assert.match(ENHANCE_MODE_TEXT, /委派简报写清/)
+  assert.match(ENHANCE_MODE_TEXT, /三层/)
+  assert.match(ENHANCE_MODE_TEXT, /可复现的 verify/)
+  assert.match(ENHANCE_MODE_TEXT, /简短可复用的交接/)
+  assert.doesNotMatch(ENHANCE_MODE_TEXT, /docs\/prompts-review\//, '安装包不发布 docs，提示词不得指向它')
   assert.match(ENHANCE_MODE_TEXT, /^<enhance-mode>/)
   assert.match(ENHANCE_MODE_TEXT, /<\/enhance-mode>[\s\S]*$/)
 })

@@ -27,6 +27,9 @@ import { registerWorktreeTools } from './tools/worktree-tools.js'
 import { registerRulesInjector } from './hooks/rules-injector.js'
 import { registerStartWorkHook } from './hooks/start-work.js'
 import { registerDeliveryGateHook } from './hooks/delivery-gate.js'
+import { registerMemoryPointer } from './features/memory/pointer.js'
+import { registerMemoryTools } from './features/memory/tools.js'
+import { registerMemoryCommands } from './features/memory/commands.js'
 import { registerAdvisorRuntime } from './features/advisor/runtime.js'
 import { registerHumanCommands, COMMAND_NAMES } from './features/commands.js'
 
@@ -58,13 +61,11 @@ export const inject = ['skills', 'systemPrompt', 'tools', 'agents', 'llm', 'comm
 
 /** Default work-rules prose: general working discipline, project-agnostic. */
 export const DEFAULT_WORK_RULES = `# 工作准则
-1. 仓库约定优先：改代码前先读 AGENTS.md、README 与贡献指南；优先沿用现有函数与既有模式，不新造机制。
-2. 先搜索后提问：查工作区与历史记录之后仍无解，才问用户。
-3. 小步可审查：每次改动小而聚焦，保持可独立评审与测试。
-4. 诚实报告：失败就报失败，附上确切错误与下一步尝试。
-5. 最小化改动：不留死代码、不留调试输出，改动对称。
-6. 事实永远在文件：上下文/会话记录不一定是事实；关键事实以文件为准（代码、配置、AGENTS.md、测试），行动前先读文件核实。
-7. 不臆想、不编造：信息不足时多提问，不猜；宁可多问，不要假设。`
+1. 先核实再行动：先读仓库约定与相关文件/检查；关键事实以文件、配置和测试为准，不凭会话记忆或猜测。
+2. 风险分级求证：能自行查证的不问；可逆低风险改动小步推进并说明假设；不可逆、改口径/范围/权限或高风险操作先征求用户决定。
+3. 最小且对称：沿用现有模式与函数，改动聚焦可审查，不留死代码或调试输出。
+4. 证据驱动交付：完成后跑相关检查，如实区分已验证、未验证与已知限制；失败给确切错误和下一步，不用口头完成代替证据。
+5. 控制上下文与并行：只保留当前决策需要的信息；并行/委派仅在写入边界独立且收益大于协调成本时使用，交接简短且可复现。`
 
 /**
  * Plugin configuration as a profile document writes it: plain values, every
@@ -110,12 +111,14 @@ export interface Config {
   advisor?: boolean
   /** Independent model for the advisor sub-agent. Undefined → inherit the main route. */
   advisorModel?: string
+  /** Layered memory (design-memory v4 pull-first): static pointer + on-demand overview/read. Default off. */
+  memory?: boolean
 }
 
 /**
  * Runtime schema for the plugin row.
  *
- * The seven user-facing fields are `volatile()` — six boolean switches plus the
+ * The eight user-facing fields are `volatile()` — seven boolean switches plus the
  * advisor-model text field: the Host's configuration form
  * owns them, renders them on the Plugins page (`plugins.row.config`, keyed by
  * `<package>#<row id>`, see `docs/design-web-settings-card.md`), and writes a
@@ -132,6 +135,7 @@ export const Config = z.object({
   worktree: z.boolean().default(true).volatile(),
   advisor: z.boolean().default(true).volatile(),
   advisorModel: z.string().volatile(),
+  memory: z.boolean().default(false).volatile(),
 })
 
 /** One `volatile()` field as schemastery resolves it: an accessor the settings surface updates in place. */
@@ -162,6 +166,8 @@ export interface ResolvedConfig {
   advisor?: VolatileField<boolean>
   /** @see Config.advisorModel */
   advisorModel?: VolatileField<string>
+  /** @see Config.memory */
+  memory?: VolatileField<boolean>
 }
 
 /**
@@ -230,6 +236,7 @@ function applyFeatures(ctx: Context, config: ResolvedConfig): void {
   const worktree = fieldValue(config.worktree) ?? true
   const advisor = fieldValue(config.advisor) ?? true
   const advisorModel = fieldValue(config.advisorModel)
+  const memory = fieldValue(config.memory) ?? false
 
   registerSkillsProvider(ctx)
   if (workRules) registerWorkRules(ctx, workRules)
@@ -237,6 +244,11 @@ function applyFeatures(ctx: Context, config: ResolvedConfig): void {
   // M3: tool guards (write-read/path-traversal) + rules injector.
   registerToolGuards(ctx, guards)
   registerRulesInjector(ctx, guards)
+  // Layered memory is off by default; when on, contribute only a static
+  // pointer section. Ledger contents are fetched on demand, never auto-injected.
+  registerMemoryPointer(ctx, memory)
+  registerMemoryTools(ctx, memory)
+  registerMemoryCommands(ctx, memory && commands)
 
   // M4: boulder tools + start-work hook. Goals are native (`ctx.goals`), so this
   // bundle carries no goal storage and no goal tools of its own.
@@ -260,6 +272,7 @@ function applyFeatures(ctx: Context, config: ResolvedConfig): void {
   registerHumanCommands(ctx, {
     enabled: commands,
     workTracking,
+    memory,
     doctorConfig: {
       workRulesChars: workRules.length,
       doctorTool,
@@ -267,6 +280,7 @@ function applyFeatures(ctx: Context, config: ResolvedConfig): void {
       workTracking,
       worktree,
       commands,
+      memory,
     },
     advisorStatus: () => advisorHandle.status(),
   })
@@ -279,9 +293,10 @@ function applyFeatures(ctx: Context, config: ResolvedConfig): void {
       workTracking,
       worktree,
       commands,
+      memory,
     },
     enabled: doctorTool,
-    humanCommands: COMMAND_NAMES,
+    humanCommands: memory && commands ? [...COMMAND_NAMES, 'memory'] : COMMAND_NAMES,
     advisorStatus: () => advisorHandle.status(),
   })
 }

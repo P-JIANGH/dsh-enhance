@@ -20,6 +20,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { readBoulder } from '../features/boulder/store.js'
 import { claimWriteToken, readWriteToken, releaseWriteToken } from '../features/boulder/write-token.js'
+import { isContained } from '../shared/path.js'
 
 /**
  * Tools that write the workspace. `todo_write` and other `*_write` helpers are
@@ -58,8 +59,18 @@ export function decideWriteToken(
   const state = deps.read(args.cwd)
   const work = state.active_work_id ? state.works[state.active_work_id] : undefined
   if (!work) return { ok: true }
-  // An independent worktree is the parallel channel: no token required.
-  if (work.worktree_path) return { ok: true }
+  // A registered worktree only confers the parallel channel to a session
+  // actually writing inside that worktree. A mere truthy path would exempt
+  // every session in the main checkout from the token.
+  if (work.worktree_path) {
+    if (isContained(args.cwd, work.worktree_path)) return { ok: true }
+    return {
+      ok: false,
+      holder: readWriteToken(state),
+      reason: `work「${work.id}」已绑定独立 worktree：${work.worktree_path}，当前会话（${args.cwd}）不在其中，不能写主工作区。`
+        + '请在已登记的 worktree 内执行；若不再使用它，先清理并解除登记。',
+    }
+  }
 
   const holder = readWriteToken(state)
   if (holder === args.sessionId) return { ok: true }

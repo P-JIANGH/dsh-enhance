@@ -1,11 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, readFileSync, symlinkSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 import {
   compareKey, absoluteRoot, isContained, isContainedRobust, realPath,
+  resolveTargetAgainstRoot,
 } from '../lib/shared/path.js'
 import {
   atomicWriteFile, readJsonOrNull, acquireLock, forceReleaseLock,
@@ -57,6 +58,27 @@ test('[path] isContainedRobust rejects lexical escapes deterministically', () =>
   assert.ok(typeof _used === 'function')
 })
 
+test('[path] resolveTargetAgainstRoot resolves relative targets against the given root', () => {
+  const root = absoluteRoot(String(process.cwd()))
+  assert.equal(resolveTargetAgainstRoot('src/a.ts', root), join(root, 'src', 'a.ts'))
+  assert.equal(isContained(resolveTargetAgainstRoot('../outside', root), root), false)
+})
+
+test('[path] realPath catches a missing child reached through a symlinked ancestor', () => {
+  const base = mkdtempSync(join(tmpdir(), 'dsh-enhance-path-base-'))
+  const outside = mkdtempSync(join(tmpdir(), 'dsh-enhance-path-out-'))
+  const link = join(base, 'link')
+  try {
+    try { symlinkSync(outside, link, process.platform === 'win32' ? 'junction' : 'dir') }
+    catch { return } // 无权限创建符号链接的环境跳过；不把环境限制伪装成通过断言
+    assert.equal(isContainedRobust(join(link, 'new-file.txt'), base), false)
+    assert.equal(realPath(join(link, 'new-file.txt')).startsWith(realPath(outside)), true)
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+    rmSync(outside, { recursive: true, force: true })
+  }
+})
+
 // ---- atomic-write ---- //
 
 test('[atomic] atomicWriteFile persists and overwrites atomically', () => {
@@ -92,6 +114,27 @@ test('[atomic] acquireLock: exclusive, then second fails; release allows retake'
   assert.equal(third.ok, true)
   if (third.ok) third.released()
   forceReleaseLock(lock)
+})
+
+test('[atomic] a lock held by a dead pid is reaped and can be reacquired', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-enhance-lock-dead-'))
+  const lock = join(dir, 'L-dead')
+  try {
+    writeFileSync(lock, JSON.stringify({ pid: 4194304, at: Date.now(), token: 'dead-owner' }))
+    const taken = acquireLock(lock, 60_000)
+    assert.equal(taken.ok, true)
+    if (taken.ok) taken.released()
+  } finally { forceReleaseLock(lock); rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('[atomic] a lock whose recorded pid is alive is never stolen by age', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-enhance-lock-live-'))
+  const lock = join(dir, 'L-live')
+  try {
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, at: Date.now() - 3_600_000, token: 'live-owner' }))
+    const contested = acquireLock(lock, 10)
+    assert.equal(contested.ok, false, 'a live holder must not be evicted by staleMs')
+  } finally { forceReleaseLock(lock); rmSync(dir, { recursive: true, force: true }) }
 })
 
 // ---- validate ---- //

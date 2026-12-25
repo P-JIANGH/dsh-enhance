@@ -30,6 +30,8 @@ export interface HumanCommandOptions {
   enabled: boolean
   /** 工作追踪开关：关闭时不注册 `/boulder`——它没有可读的状态。 */
   workTracking: boolean
+  /** 分层记忆开关（/doctor 的人类指令清单据此列出 /memory）。 */
+  memory?: boolean
   /** `/doctor` 回显用的生效配置（与模型侧 doctor 工具同一份）。 */
   doctorConfig: DoctorReport['config']
   /**
@@ -100,9 +102,10 @@ export function registerHumanCommands(ctx: Context, options: HumanCommandOptions
     ctx.commands.register({
       name: 'doctor',
       description: '诊断 dsh-enhance 装配状态：插件加载、打包技能、工作准则段落、生效配置与顾问旁审状态（只读，不进入模型历史）',
-      async handler() {
-        const report = await collectDoctorReport(ctx, options.doctorConfig, readAdvisor())
-        return { kind: 'success', text: renderReport(report, COMMAND_NAMES) }
+      async handler(invocation) {
+        const report = await collectDoctorReport(ctx, options.doctorConfig, readAdvisor(), invocation.agent)
+        const names = options.memory && options.enabled ? [...COMMAND_NAMES, 'memory'] : COMMAND_NAMES
+        return { kind: 'success', text: renderReport(report, names) }
       },
     }),
   ]

@@ -1,7 +1,7 @@
 # enhance-mode 交付前回归审查
 
-> 现状：稿件保留，供 `prompts/modes/enhance-mode.md` 末尾引用；它不是独立挂载的段落。
-> 用法：主 agent 声称"完成/交付"时，先跑可执行 verify，再逐项核对证据；任一检查项无证据 = 未通过。
+> 现状：稿件保留为设计/人工复核清单，**不再被 `prompts/modes/enhance-mode.md` 引用**（docs 不随 npm 包发布）；它不是独立挂载的段落，delivery-gate 当前也尚未自动执行此清单或独立 reviewer。
+> 用法：人工复核或后续独立 reviewer 实施时，先跑可执行 verify，再逐项核对证据；任一检查项无证据 = 未通过。
 
 <enhance-mode-review>
 

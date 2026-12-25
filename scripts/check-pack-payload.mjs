@@ -92,7 +92,10 @@ try {
   console.error(`check-pack-payload: 无法解析 npm pack --json 输出（${err.message}）\n${packed.stdout.slice(0, 400)}`)
   process.exit(2)
 }
-const paths = (Array.isArray(report) ? report[0]?.files : undefined)?.map(file => String(file.path)) ?? []
+// npm <=11 输出数组；npm 12 `--json` 输出以包名为键的对象。两种都是合法
+// npm pack 输出，不能把对象形态误报成“载荷为空”。
+const reports = Array.isArray(report) ? report : Object.values(report ?? {})
+const paths = reports.flatMap(entry => Array.isArray(entry?.files) ? entry.files : []).map(file => String(file.path))
 if (paths.length === 0) {
   console.error('check-pack-payload: 载荷清单为空 —— 不把"空"当成通过')
   process.exit(1)

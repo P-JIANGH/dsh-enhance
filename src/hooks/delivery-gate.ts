@@ -9,16 +9,13 @@
  *    session goal's phase as the c13 disambiguator);
  * 2. advances a per-session gate phase (`deliveryGateStep`) so the gate is a real
  *    state machine rather than a one-shot check;
- * 3. when a claim lands and no native goal is still open, runs the work's bound
- *    `verify` script if any (`runVerify`) and compares the protected-file manifest
- *    against the hashes snapshotted at mount (`hashFiles` / `findTampered`), then
- *    builds a structured report (`buildReport`) — **no verify bound means
- *    `unmeasured`, never a claimed pass**, and a changed protected file means
- *    `tampered`;
- * 4. on a passing/unmeasured delivery records the report, marks the work completed
- *    and releases the session's write token; on a *failed* verify or *tampered*
- *    manifest it records the outcome and steers one regression reminder
- *    (rate-limited) instead.
+ * 3. when a claim lands and no native goal is still open, assesses the work via
+ *    the shared `assessDelivery`: only `passed` is a delivery. No verify
+ *    (`unmeasured`), a failing verify (`failed`), a changed/missing protected
+ *    file, or a manifest never actually mounted (`tampered`) all block;
+ * 4. a passing delivery records the report, marks the work completed and releases
+ *    the session's write token; a blocked delivery records the outcome and steers
+ *    one actionable regression reminder (rate-limited) instead.
  *
  * An open goal stays with upstream: `dsh-goal-round-driver` turns an active goal
  * into further rounds (its prompt demands evidence before completion), so the gate
@@ -37,12 +34,9 @@ import { mutateBoulderState, readBoulder, type BoulderWork } from '../features/b
 import { releaseWriteToken } from '../features/boulder/write-token.js'
 import { CONTEXT_SOURCE_KIND } from '../shared/provenance.js'
 import {
-  buildReport,
+  assessDelivery,
   detectCompletionClaim,
   deliveryGateStep,
-  findTampered,
-  hashFiles,
-  runVerify,
   type CompletionSignals,
   type GatePhase,
 } from '../features/delivery-gate/index.js'
@@ -54,8 +48,8 @@ export const REGRESSION_COOLDOWN_MS = 60_000
 /** Gate phase per session id (the state machine's memory). */
 const phases = new Map<string, GatePhase>()
 
-/** Turn numbers already evaluated, per session — idempotency (§5.2.1-5: no double run). */
-const evaluated = new Map<string, Set<number>>()
+/** Last turn evaluated per session — idempotency without unbounded turn sets. */
+const evaluated = new Map<string, number>()
 
 /** Last regression-reminder timestamp per session, for the loop guard. */
 const regressedAt = new Map<string, number>()
@@ -104,13 +98,8 @@ async function evaluateTurn(ctx: Context, agent: Agent, turn: number): Promise<v
   if (!cwd) return
 
   // Idempotency: the same turn boundary is only judged once.
-  let seen = evaluated.get(session)
-  if (!seen) {
-    seen = new Set()
-    evaluated.set(session, seen)
-  }
-  if (seen.has(turn)) return
-  seen.add(turn)
+  if (evaluated.get(session) === turn) return
+  evaluated.set(session, turn)
 
   const { state } = readBoulder(cwd)
   const work = state.active_work_id ? state.works[state.active_work_id] : undefined
@@ -154,23 +143,12 @@ async function reviewAndRecord(
   work: BoulderWork,
   signals: CompletionSignals,
 ): Promise<void> {
-  // §5.2.2-1: an executable verify is the observable fact. No binding ⇒ unmeasured.
-  let verified: boolean | undefined
-  if (work.verify) {
-    const result = await runVerify(work.verify, cwd)
-    verified = result.ok
-  }
-  // §5.2.2-2: compare the protected manifest against the hashes snapshotted when
-  // the work started. A file that changed or disappeared counts as tampered.
-  let tampered: string[] = []
-  if (work.protected_files && work.protected_files.length > 0) {
-    const observed = await hashFiles(work.protected_files, cwd)
-    tampered = findTampered(work.protected_hashes ?? {}, observed)
-  }
-  const report = buildReport(signals, verified, tampered)
-  const state = String(report.state)
+  // Only a real passing verify settles the work. `unmeasured` is not a pass:
+  // without an executable assertion the gate fails closed and asks for one.
+  const report = await assessDelivery(work, cwd, signals)
+  const state = report.state
 
-  if (state === 'failed' || state === 'tampered') {
+  if (state !== 'passed') {
     // Do not complete, do not release: record the outcome and ask for a fix once.
     mutateBoulderState(cwd, (s) => {
       s.completion_log = [...(s.completion_log ?? []), {
@@ -181,11 +159,11 @@ async function reviewAndRecord(
         claim: signals.text ?? '',
       }]
     })
-    steerRegression(agent, session, work, state, tampered)
+    steerRegression(agent, session, work, state, report.tampered)
     return
   }
 
-  mutateBoulderState(cwd, (s) => {
+  const settled = mutateBoulderState(cwd, (s) => {
     s.completion_log = [...(s.completion_log ?? []), {
       work_id: work.id,
       at: Date.now(),
@@ -194,12 +172,12 @@ async function reviewAndRecord(
       claim: signals.text ?? '',
     }]
     const w = s.works[work.id]
-    if (w) {
-      w.status = 'completed'
-      w.updated_at = Date.now()
-    }
+    if (!w) throw new Error(`delivery gate: work ${work.id} disappeared before settlement`)
+    w.status = 'completed'
+    w.updated_at = Date.now()
     if (s.active_work_id === work.id) delete s.active_work_id
   })
+  if (!settled) return // lock timeout: never release the token without a recorded settlement
   phases.set(session, deliveryGateStep({ declared: true, reviewPassed: true, phase: 'review' }))
   releaseWriteToken(cwd, session)
 }
@@ -214,15 +192,17 @@ function steerRegression(
   session: string,
   work: BoulderWork,
   state = 'failed',
-  tampered: string[] = [],
+  tampered: readonly string[] = [],
 ): void {
   const now = Date.now()
   const last = regressedAt.get(session) ?? 0
   if (now - last < REGRESSION_COOLDOWN_MS) return
   regressedAt.set(session, now)
   const reason = state === 'tampered'
-    ? `受保护文件在交付前被改动或消失：${tampered.join('、')}。请还原这些文件（它们正是你声明的证据面），再重跑 verify。`
-    : `work「${work.id}」声明的完成未通过绑定的 verify（${work.verify}）。请修正后重跑 verify；未通过前不要宣称交付完成。`
+    ? `受保护文件在交付前被改动、消失或未进入挂载快照：${tampered.join('、')}。请还原文件并用同一受保护清单重跑 verify；不要靠替换清单绕过。`
+    : state === 'unmeasured'
+      ? `work「${work.id}」尚未绑定可执行 verify。请先用 boulder_start 为该 work 绑定可复验的 verify 脚本；未通过前门卫不结算、不释放写令牌。`
+      : `work「${work.id}」声明的完成未通过绑定的 verify（${work.verify}）。请修正后重跑 verify；未通过前不要宣称交付完成。`
   agent.steer(createUserMessage({
     content: [{ type: 'text', text: `交付门卫未放行：${reason}` }],
     source: { kind: CONTEXT_SOURCE_KIND },

@@ -2,7 +2,7 @@
 // agent/turn-stopping 之后，钩子必须真的拦截声明、落结构化报告、结算 work 与写令牌。
 //
 // 覆盖（对应 docs/known-issues.md P0-6/P0-7）：
-// - 无 verify 绑定 → 报告记 unmeasured（绝不假装 passed）；
+// - 无 verify 绑定 → 报告记 unmeasured 且不放行（fail closed）；
 // - verify 通过 → passed + work 置 completed + active_work 清空 + 令牌释放；
 // - verify 失败 → failed + work 保持 active + 只 steer 一次（冷却期内不重复）；
 // - 非完成语态 / 原生目标仍未完成 → 不产生任何记录；
@@ -99,7 +99,7 @@ function verifyScript (dir, exitCode) {
 
 const CLAIM = '全部完成了，可以交付了。'
 
-test('[gate-hook] 无 verify 绑定 → 记 unmeasured，不假装 passed', async () => {
+test('[gate-hook] 无 verify 绑定 → 记 unmeasured，不放行、不结算', async () => {
   resetDeliveryGateState()
   const dir = sandbox()
   try {
@@ -112,9 +112,11 @@ test('[gate-hook] 无 verify 绑定 → 记 unmeasured，不假装 passed', asyn
     assert.equal(b.completion_log[0].state, 'unmeasured', '没有可执行证据时必须是 unmeasured')
     assert.equal(b.completion_log[0].phase, 'review')
     assert.match(b.completion_log[0].claim, /完成/)
-    assert.equal(b.works.w1.status, 'completed', 'P0-7：完成时必须同步 work 状态')
-    assert.equal(b.active_work_id, undefined)
-    assert.equal(b.exec_holder, undefined, '交付后应释放写令牌')
+    assert.equal(b.works.w1.status, 'active', '无证据不得标为 completed')
+    assert.equal(b.active_work_id, 'w1', '不得清除 active_work')
+    assert.equal(b.exec_holder, SESSION, '不得释放写令牌')
+    assert.equal(agent.steered.length, 1, '应回注一次可执行的回归提醒')
+    assert.match(JSON.stringify(agent.steered), /绑定可复验的 verify/)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -176,6 +178,23 @@ test('[gate-hook] 非完成语态 → 不判定、不记录', async () => {
     assert.equal(b.completion_log, undefined, '进展汇报不应产生交付记录')
     assert.equal(b.works.w1.status, 'active')
     assert.equal(b.active_work_id, 'w1')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('[gate-hook] 否定句与计划语气不触发门卫、更不会自动结算', async () => {
+  resetDeliveryGateState()
+  const dir = sandbox()
+  try {
+    const handler = hookFor()
+    const agent = fakeAgent(dir, 'It is not done yet; tests are incomplete. 尚未交付。')
+    await handler({ agent, turn: 1 })
+
+    const b = readBoulder(dir)
+    assert.equal(b.completion_log, undefined)
+    assert.equal(b.works.w1.status, 'active')
+    assert.equal(b.active_work_id, 'w1')
+    assert.equal(b.exec_holder, SESSION)
+    assert.equal(agent.steered.length, 0)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -300,7 +319,7 @@ test('[gate-hook] 受保护文件被改动 → 记 tampered、不放行、只 st
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('[gate-hook] 受保护文件未改动（且无 verify）→ unmeasured 照常放行', async () => {
+test('[gate-hook] 受保护文件未改动但无 verify → 仍 unmeasured、不放行', async () => {
   resetDeliveryGateState()
   const dir = sandbox()
   try {
@@ -312,8 +331,9 @@ test('[gate-hook] 受保护文件未改动（且无 verify）→ unmeasured 照�
 
     const b = readBoulder(dir)
     assert.equal(b.completion_log[0].state, 'unmeasured')
-    assert.equal(b.works.w1.status, 'completed')
-    assert.equal(b.active_work_id, undefined)
+    assert.equal(b.works.w1.status, 'active', '受保护文件未变不等于交付被验证')
+    assert.equal(b.active_work_id, 'w1')
+    assert.equal(b.exec_holder, SESSION)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

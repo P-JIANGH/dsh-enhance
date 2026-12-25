@@ -11,6 +11,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { PROVIDER as BUNDLED_PROVIDER } from '../features/skills-provider.js'
 import { inactiveAdvisorStatus, type AdvisorStatus } from '../features/advisor/runtime.js'
+import { listMemory, type SessionAgent } from '../features/memory/service.js'
 
 /** One skill visible to the session, with its registry labels. */
 export interface SkillEntry {
@@ -37,6 +38,22 @@ export interface DoctorReport {
     workTracking: boolean
     worktree: boolean
     commands: boolean
+    memory: boolean
+  }
+  /** Layered memory diagnostics (read-only; counts and fail-closed reasons). */
+  memory: {
+    enabled: boolean
+    profileStatus: string
+    projectStatus: string
+    profileCanonRevision: number | null
+    projectCanonRevision: number | null
+    profileTopics: number
+    projectTopics: number
+    profileHandoffs: number
+    projectHandoffs: number
+    candidates: number
+    conflicts: number
+    issues: string[]
   }
   /**
    * Live advisor runtime state (the switch plus the last review's outcome and
@@ -59,6 +76,7 @@ export async function collectDoctorReport(
   ctx: Context,
   config: DoctorReport['config'],
   advisor: AdvisorStatus = inactiveAdvisorStatus(false),
+  agent?: SessionAgent,
 ): Promise<DoctorReport> {
   let skills: SkillEntry[] = []
   try {
@@ -71,12 +89,47 @@ export async function collectDoctorReport(
     // A failed discovery is itself a diagnosis: report the empty list rather
     // than failing the whole call, so the model sees a degraded registry.
   }
+  const memory: DoctorReport['memory'] = {
+    enabled: Boolean(config.memory),
+    profileStatus: 'disabled',
+    projectStatus: 'disabled',
+    profileCanonRevision: null,
+    projectCanonRevision: null,
+    profileTopics: 0,
+    projectTopics: 0,
+    profileHandoffs: 0,
+    projectHandoffs: 0,
+    candidates: 0,
+    conflicts: 0,
+    issues: [],
+  }
+  if (config.memory) {
+    const listed = listMemory(ctx, agent)
+    if (listed.ok) {
+      const view = listed.value
+      memory.profileStatus = view.profileStatus
+      memory.projectStatus = view.projectStatus
+      memory.profileCanonRevision = view.profile.canon?.revision ?? null
+      memory.projectCanonRevision = view.project.canon?.revision ?? null
+      memory.profileTopics = view.profile.topics?.length ?? 0
+      memory.projectTopics = view.project.topics?.length ?? 0
+      memory.profileHandoffs = view.profile.handoffs?.length ?? 0
+      memory.projectHandoffs = view.project.handoffs?.length ?? 0
+      memory.candidates = view.candidates.length
+      memory.conflicts = view.candidates.filter(candidate => candidate.conflict).length
+      if (view.profileIssue) memory.issues.push(`profile: ${view.profileIssue}`)
+      if (view.projectIssue) memory.issues.push(`project: ${view.projectIssue}`)
+    } else {
+      memory.issues.push(`${listed.code}: ${listed.error}`)
+    }
+  }
   return {
     pluginLoaded: true,
     skills,
     workRulesSection: 'dsh-enhance/work-rules',
     config,
     advisor,
+    memory,
   }
 }
 
@@ -113,6 +166,15 @@ export function renderAdvisorStatus(status: AdvisorStatus): string {
   return `顾问旁审：开 · ${bits.join(' · ')}`
 }
 
+/** One-line layered-memory diagnostic summary. */
+export function renderMemoryStatus(memory: DoctorReport['memory']): string {
+  if (!memory.enabled) return '分层记忆：关'
+  const canon = (revision: number | null): string => revision === null ? '-' : `r${revision}`
+  return `分层记忆：开 · Profile=${memory.profileStatus}(canon ${canon(memory.profileCanonRevision)}, topics ${memory.profileTopics}, handoffs ${memory.profileHandoffs})`
+    + ` · Project=${memory.projectStatus}(canon ${canon(memory.projectCanonRevision)}, topics ${memory.projectTopics}, handoffs ${memory.projectHandoffs})`
+    + ` · 候选 ${memory.candidates}（冲突 ${memory.conflicts}）`
+}
+
 /**
  * Render the report as plain text for the model (中文小节式). 导出供单元测试。
  * @param report - the assembled report.
@@ -134,9 +196,15 @@ export function renderReport(
       `工作追踪=${report.config.workTracking ? '开' : '关'} ` +
       `worktree=${report.config.worktree ? '开' : '关'} ` +
       `人类指令=${report.config.commands ? '开' : '关'} ` +
-      `advisor=${report.advisor.enabled ? '开' : '关'}`,
+      `advisor=${report.advisor.enabled ? '开' : '关'} ` +
+      `记忆=${report.config.memory ? '开' : '关'}`,
     renderAdvisorStatus(report.advisor),
+    renderMemoryStatus(report.memory),
   ]
+  if (report.memory.issues.length > 0) {
+    lines.push(`记忆账本问题：${report.memory.issues.join('；')}`)
+    lines.push('下一步：检查 /memory 与记忆账本文件；坏 JSON/未知 schema/超限会按 scope fail closed，不覆盖原文件。')
+  }
   // The human-command surface is the one entry point the user sees without the
   // model, so the diagnosis names it whenever it is live.
   if (report.config.commands && humanCommands.length > 0) {
@@ -172,6 +240,7 @@ export function suggestNext(config: DoctorReport['config'], advisor: AdvisorStat
   if (!config.workTracking) out.push('工作追踪已关闭：开启后可建 goal/boulder 追踪工作进度。')
   if (!config.worktree) out.push('worktree 已关闭：开启后可为每项工作建立独立工作区。')
   if (!config.commands) out.push('人类指令已关闭：开启后可在输入框打 / 直接调用 /doctor、/boulder。')
+  if (config.memory && !config.commands) out.push('分层记忆已开启但人类指令已关闭：/memory 不可用，无法在界面批准/裁决/编辑候选与 Canon；请开启 commands 或关闭 memory。')
   if (!advisor.enabled) out.push('advisor 已关闭：开启后每轮结束有伴随审查建议。')
   // A failed review is the one advisor state that needs action: say what broke,
   // because the runtime itself only traces to stderr.
@@ -245,8 +314,9 @@ export function registerDoctorTool(ctx: Context, options: DoctorToolOptions): ()
               workTracking: { type: 'boolean' },
               worktree: { type: 'boolean' },
               commands: { type: 'boolean' },
+              memory: { type: 'boolean' },
             },
-            required: ['workRulesChars', 'doctorTool', 'guards', 'workTracking', 'worktree', 'commands'],
+            required: ['workRulesChars', 'doctorTool', 'guards', 'workTracking', 'worktree', 'commands', 'memory'],
             additionalProperties: false,
           },
           advisor: {
@@ -262,8 +332,27 @@ export function registerDoctorTool(ctx: Context, options: DoctorToolOptions): ()
             required: ['enabled', 'reviews', 'outcome', 'detail', 'route', 'lastReviewAt'],
             additionalProperties: false,
           },
+          memory: {
+            type: 'object',
+            properties: {
+              enabled: { type: 'boolean' },
+              profileStatus: { type: 'string' },
+              projectStatus: { type: 'string' },
+              profileCanonRevision: { oneOf: [{ type: 'number' }, { type: 'null' }] },
+              projectCanonRevision: { oneOf: [{ type: 'number' }, { type: 'null' }] },
+              profileTopics: { type: 'number' },
+              projectTopics: { type: 'number' },
+              profileHandoffs: { type: 'number' },
+              projectHandoffs: { type: 'number' },
+              candidates: { type: 'number' },
+              conflicts: { type: 'number' },
+              issues: { type: 'array', items: { type: 'string' } },
+            },
+            required: ['enabled', 'profileStatus', 'projectStatus', 'profileCanonRevision', 'projectCanonRevision', 'profileTopics', 'projectTopics', 'profileHandoffs', 'projectHandoffs', 'candidates', 'conflicts', 'issues'],
+            additionalProperties: false,
+          },
         },
-        required: ['pluginLoaded', 'skills', 'workRulesSection', 'config', 'advisor'],
+        required: ['pluginLoaded', 'skills', 'workRulesSection', 'config', 'advisor', 'memory'],
         additionalProperties: false,
       },
       render: (_args, value) => [{
@@ -272,8 +361,8 @@ export function registerDoctorTool(ctx: Context, options: DoctorToolOptions): ()
       }],
       presentationMeta: (_args, value) => value,
     },
-    async execute() {
-      return collectDoctorReport(ctx, options.config, readAdvisor())
+    async execute(_args, exec) {
+      return collectDoctorReport(ctx, options.config, readAdvisor(), exec?.agent)
     },
     presentCall: () => ({
       card: 'generic',

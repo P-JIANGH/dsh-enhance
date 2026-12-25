@@ -28,15 +28,26 @@ export function compareKey(p: string): string {
 }
 
 /**
- * Resolve realpath for symlink detection, honoring a case-insensitive fallback.
+ * Resolve realpath for symlink detection. For a path that does not exist yet,
+ * realpath the nearest existing ancestor and append the missing suffix; this is
+ * what catches a not-yet-created file reached through a symlinked directory.
  * @param p - path.
- * @returns the real absolute path, or `p` resolved when realpath fails.
+ * @returns the real absolute path (or lexically resolved when no ancestor exists).
  */
 export function realPath(p: string): string {
-  try {
-    return realpathSync(p)
-  } catch {
-    return path.resolve(p)
+  const resolved = path.resolve(p)
+  let cursor = resolved
+  const suffix: string[] = []
+  for (;;) {
+    try {
+      const real = realpathSync(cursor)
+      return suffix.length > 0 ? path.join(real, ...suffix.reverse()) : real
+    } catch {
+      const parent = path.dirname(cursor)
+      if (parent === cursor) return resolved
+      suffix.push(path.basename(cursor))
+      cursor = parent
+    }
   }
 }
 
@@ -48,6 +59,17 @@ export function realPath(p: string): string {
  */
 export function absoluteRoot(base: string): string {
   return path.isAbsolute(base) ? path.resolve(base) : path.resolve(process.cwd(), base)
+}
+
+/**
+ * Resolve a tool-supplied path against the session root (never process.cwd).
+ * Relative arguments are relative to the workspace the session is actually in.
+ * @param target - raw tool path.
+ * @param root - session workspace root.
+ * @returns the absolute path to compare against the root.
+ */
+export function resolveTargetAgainstRoot(target: string, root: string): string {
+  return path.isAbsolute(target) ? path.resolve(target) : path.resolve(root, target)
 }
 
 /**

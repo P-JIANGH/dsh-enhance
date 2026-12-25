@@ -8,6 +8,8 @@ import {
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { worktreeBaseFor } from '../lib/tools/worktree-tools.js'
+import { isContained } from '../lib/shared/path.js'
 
 // ---- git-runner ---- //
 
@@ -67,4 +69,11 @@ test('[worktree validation] rejects unsafe names', () => {
 test('[worktree validation] worktreePathFor joins under base', () => {
   const p = worktreePathFor('B', 'w1')
   assert.ok(p.includes('w1'))
+})
+
+test('[worktree tools] default base is a sibling outside the repository checkout', () => {
+  const repo = join(tmpdir(), 'demo-repo')
+  const base = worktreeBaseFor(repo)
+  assert.equal(base, join(tmpdir(), 'demo-repo-worktrees'))
+  assert.equal(isContained(base, repo), false, 'worktree 不得嵌在主仓工作树内')
 })

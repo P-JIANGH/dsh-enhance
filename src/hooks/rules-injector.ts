@@ -30,22 +30,15 @@ import { hasInjectedText } from '../shared/messages.js'
 import { CONTEXT_SOURCE_KIND } from '../shared/provenance.js'
 import { isDelegatedSession } from '../shared/session-scope.js'
 
-/** Cache: absolute cwd → rules text (or null when none). Bounded by size. */
-const rulesCache = new Map<string, string | null>()
-
-/** Maximum cached entries to keep around. */
-const CACHE_CAP = 64
-
 /**
  * Discover this bundle's own rules for a directory: `.dsh-enhance/rules/*.md`
- * (sorted by name, concatenated). AGENTS.md belongs to the native instruction
- * chain and is not read here.
+ * (sorted by name, concatenated). Read fresh on each session creation so an
+ * added/edited rule is visible to the next session without a restart; AGENTS.md
+ * belongs to the native instruction chain and is not read here.
  * @param base - session working directory.
  * @returns combined rules text, or undefined when none found.
  */
 export function discoverRules(base: string): string | undefined {
-  const cached = rulesCache.get(base)
-  if (cached !== undefined) return cached === null ? undefined : cached
   const parts: string[] = []
   const rulesDir = join(base, '.dsh-enhance', 'rules')
   if (existsSync(rulesDir)) {
@@ -56,13 +49,9 @@ export function discoverRules(base: string): string | undefined {
     }
   }
   if (parts.length === 0) {
-    if (rulesCache.size >= CACHE_CAP) rulesCache.clear()
-    rulesCache.set(base, null)
     return undefined
   }
   const text = parts.join('\n\n')
-  if (rulesCache.size >= CACHE_CAP) rulesCache.clear()
-  rulesCache.set(base, text)
   return text
 }
 

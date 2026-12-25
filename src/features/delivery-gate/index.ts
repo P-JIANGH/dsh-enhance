@@ -27,11 +27,31 @@ export interface CompletionSignals {
   goalOpen?: boolean
 }
 
-const COMPLETION_PHRASES = [
-  '完成了', '交付', '可以了', '搞定', '做完了', '全部完成',
-  'delivered', 'done', 'complete', 'finished', 'shipped',
-]
 const COMPLETION_TOOLS = ['git_commit', 'finish', 'end_task', 'complete']
+
+/** Whole-word English completion markers (substring matching turned
+ * "not done" / "incomplete" into completion claims). */
+const COMPLETION_EN = /\b(?:done|complete|completed|finished|shipped|delivered)\b/gi
+/** Chinese completion markers require a completion particle or prefix so
+ * "完成前" / "尚未交付" alone are not treated as a claim. */
+const COMPLETION_ZH = /(?:已经|现已|已)(?:全部|都)?(?:完成|做完|搞定|交付)|(?:全部|全都|都)(?:完成|做完|搞定|交付)|(?:完成|做完|搞定|交付)了/g
+const NEGATED_EN = /\b(?:not|never|no longer|without|cannot|can't|can not|won't|wouldn't|shouldn't|haven't|hasn't|hadn't|isn't|aren't|wasn't|weren't|don't|doesn't|didn't|yet to|still to|remains? to|pending|until|unless|before|if|when|once|plan(?:ning)? to|going to|try(?:ing)? to|hope to|need(?:s)? to|intend(?:s)? to|will|would|could|should|might|may|must|can)\b[\s\S]{0,32}$/i
+const NEGATED_ZH = /(?:尚未|还未|未|还没|还没有|没有|无法|不能|不|别|非|准备|计划|待|将|即将|下一步|等到|直到|一旦|如果|若)[\s\S]{0,8}$/
+
+/** Whether every matched completion marker is negated or merely planned. */
+function hasAffirmativeCompletion(text: string): boolean {
+  for (const re of [COMPLETION_EN, COMPLETION_ZH]) {
+    re.lastIndex = 0
+    for (const match of text.matchAll(re)) {
+      const index = match.index ?? 0
+      const enPrefix = text.slice(Math.max(0, index - 56), index)
+      const zhPrefix = text.slice(Math.max(0, index - 12), index)
+      if (NEGATED_EN.test(enPrefix) || NEGATED_ZH.test(zhPrefix)) continue
+      return true
+    }
+  }
+  return false
+}
 
 /**
  * Detect whether the agent is claiming overall completion.
@@ -43,15 +63,15 @@ const COMPLETION_TOOLS = ['git_commit', 'finish', 'end_task', 'complete']
  */
 export function detectCompletionClaim(signals: CompletionSignals): boolean {
   const { text = '', calledTools = [], hasDoneTag = false, goalOpen } = signals ?? {}
-  const hitPhrase = COMPLETION_PHRASES.some(p => text.includes(p))
+  const hitPhrase = hasAffirmativeCompletion(text)
   const hitTool = calledTools.some(t => COMPLETION_TOOLS.includes(t))
 
   // An open goal overrides the phrase heuristic: "did X, moving on" while the
   // goal is still open is a progress report, not delivery.
-  if (goalOpen === true && hitPhrase && !hitTool && !hasDoneTag) {
-    return false
-  }
-  return Boolean(hitPhrase || hitTool || hasDoneTag)
+    if (goalOpen === true && hitPhrase && !hitTool && !hasDoneTag) {
+      return false
+    }
+    return Boolean(hitPhrase || hitTool || hasDoneTag)
 }
 
 /**
@@ -162,16 +182,57 @@ export function findTampered(expected: Record<string, string>, observed: Record<
  * @param tampered - protected files whose hash changed.
  * @returns a serializable report object.
  */
+export interface DeliveryReport {
+  claimedAt: number
+  claimText: string
+  state: 'passed' | 'failed' | 'unmeasured' | 'tampered'
+  verify: boolean | null
+  tampered: string[]
+}
+
 export function buildReport(
   claim: CompletionSignals,
   verified: boolean | undefined,
   tampered: string[],
-): Record<string, unknown> {
+): DeliveryReport {
+  const state: DeliveryReport['state'] = tampered.length > 0
+    ? 'tampered'
+    : verified === undefined ? 'unmeasured' : (verified ? 'passed' : 'failed')
   return {
     claimedAt: Date.now(),
     claimText: claim.text ?? '',
-    state: tampered.length > 0 ? 'tampered' : verified === undefined ? 'unmeasured' : (verified ? 'passed' : 'failed'),
+    state,
     verify: verified === undefined ? null : verified,
     tampered,
   }
+}
+
+/** The work fields delivery assessment needs. */
+export interface DeliverableWork {
+  verify?: string
+  protected_files?: string[]
+  protected_hashes?: Record<string, string>
+}
+
+/**
+ * Assess one work without mutating boulder state. The delivery gate and the
+ * model-facing boulder tools share this so neither can downgrade evidence to a
+ * pass accidentally. A protected file present in the manifest but missing from
+ * the mounted snapshot is itself tampering; a manifest with no readable hash
+ * must never make the check vacuous.
+ */
+export async function assessDelivery(
+  work: DeliverableWork,
+  cwd: string,
+  claim: CompletionSignals,
+): Promise<DeliveryReport> {
+  const verified = work.verify ? (await runVerify(work.verify, cwd)).ok : undefined
+  let tampered: string[] = []
+  if (work.protected_files && work.protected_files.length > 0) {
+    const expected = work.protected_hashes ?? {}
+    const neverMounted = work.protected_files.filter(p => typeof expected[p] !== 'string')
+    const observed = await hashFiles(work.protected_files, cwd)
+    tampered = [...new Set([...neverMounted, ...findTampered(expected, observed)])]
+  }
+  return buildReport(claim, verified, tampered)
 }

@@ -12,6 +12,15 @@
 
 - **2026-12-24 修复（宿主 0.4.0-alpha.1：workflow/Ralph 移除导致 Enhance 预设 broken）**：真机 `qa:preset` 抓到的宿主原文为 `workflow-ptc (@deepseek-ai/dsh-workflow-ptc): never started` 与 `tool-workflow (@deepseek-ai/dsh-tool-workflow): never started`。0.4.0-alpha.1 按 `docs/upgrade-guide/v0.3.0-rc.3/workflow-ralph-removal` 移除了 `workflow`/`ralph` 工具、执行引擎与 `workflowEngine` 隔离，且不再发布 `@deepseek-ai/dsh-workflow-ptc`、`@deepseek-ai/dsh-tool-workflow`、`@deepseek-ai/dsh-experimental-ralph-bundle` 的 0.4.x 构建。修复：`scripts/sync-dsh-enhance-preset.mjs` 删除 `workflow-ptc` / `tool-workflow` 两行与 `delegation` 组的 `workflowEngine` 隔离并展平 delegation 子行，重新生成 `cordis.patch.yml`；`tests/presets-pin.test.mjs` 改为断言这些退役行不再出现。依赖对齐 `@deepseek-ai/dsh-*` → `0.4.0-alpha.1`、`cordis ^4.2.2-alpha.3`、`schemastery ~3.20.2-alpha.3`（`pnpm-lock.yaml` 与 `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 同步）。其余 0.4.0-alpha.1 升级指南（`agentCarrier` / `parentAgentOptionsForDelegation` 导出移除、Cordis `EventOptions`、关联服务键 `:`、`JobRegistry.detach`、workspace 环境/身份等）经搜索与 alpha typings 的 `typecheck` 确认本插件未使用。门禁：`tsc --noEmit` 0 · `tsc` build 0 · `node --test --test-isolation=none` **253/253** · `check:pack` PASS（73 文件）· **`qa:pack` 21/21** · **`qa:preset` 10/10（真实 0.4.0-alpha.1 桌面宿主，`enhance` 无 `broken`，rows=29）**。未执行 `--accept`：巡检通道仍为 `next`（0.3.0-rc.5），alpha 不自动推进基线。未验证：桌面 GUI 的浏览器半边（Plugins 面板配置卡）未在 alpha 上点开。
 
+- **2026-12-23 评审修复（宿主 0.3.0-rc.4；验证 `node --test --test-isolation=none` 253/253，`tsc --noEmit`/build 0，`node scripts/check-pack-payload.mjs` PASS 73 文件）**：
+  1. 完成声明检测改为词边界 + 中英文否定/计划前缀识别（"not done yet"/"incomplete"/"尚未交付"不再误判）；`unmeasured`/`failed`/`tampered` 一律阻塞、不结算、不释放写令牌，仅 `passed` 结算；保护清单缺失未挂载哈希也记 `tampered`。
+  2. `boulder_start` 的 `verify`/`protected_files` 绑定一次后不可替换、清单必须是仓库内可读相对路径；`boulder_complete` 复用同一 fail-closed 评估，不能再绕过门卫。门卫按 session 只记最近 turn（去掉无界 Set）。
+  3. boulder 写路径改为 O_EXCL 锁文件内读-改-写 + 独立 reaper 锁安全接管陈旧锁（死 pid/超时）；真实双 Node 进程回归证明两个写者串行提交、无丢更新。
+  4. 路径守卫按会话根解析相对路径并覆盖 write/edit/apply_patch 的结构化 `file_path`；写令牌仅在会话 cwd 实际位于已登记 worktree 内时豁免；默认 worktree base 改为仓库同级的 `<repo>-worktrees/`，`realPath` 对不存在目标解析最近存在的祖先。
+  5. Advisor：单条增量严格截断到 8000 字符（超长单条裁剪尾部区间）、排除插件注入、压缩后游标回退；请求 `maxTokens=512`、正文上限 800 字符、每 agent 单并发、30s 真实滚动窗口、每会话注入总预算 6000 字符。
+  6. 提示词：advisor 提示去掉“用工具核查”与“无工具”的矛盾，TS 常量与 `prompts/modes/advisor.md` 逐字单源并由测试锁定；重写 enhance-mode、work-rules、主 persona、reviewer/task persona，按 FDE 经验压缩规则、风险分级提问、任务书六要素、三层证据与简短交接；移除对未打包 docs 的引用。生成物 `cordis.patch.yml` 已同步。
+  7. rules-injector 去掉永不失效的发现缓存；`check-pack-payload.mjs` 兼容 npm 12 的对象形态 `pack --json` 输出。文档（architecture/modes/roles/testing-plan/value-assessment/design-memory/README 中英文）同步实际实现边界。
+
 - **2026-12-14 基线（宿主 0.3.0-rc.1：0.2→0.3 跨次升级，已验收）**：`pnpm typecheck` 0 · `pnpm build` 0 · `node --test --test-isolation=none` **231/231**（本轮会话是 full access，之前 3 例"沙箱禁管道"的假红随之消失）· `pnpm check:pack` PASS（73 文件）· **`pnpm qa:pack` 21/21** · **`pnpm qa:preset` 10/10（真实 0.3.0-rc.1 桌面宿主，`enhance` 无 `broken`，rows=31）**。
   上游变更（读 `docs/upgrade-guide` 的 v0.2.2-rc.5 → v0.3.0-alpha.1 各节后逐条对照本插件用到的面）：
   ① `SessionHeader.origin` 扩为 `'subagent' | 'side' | 'rewind'`（`dsh-session` 0.3.0）——`DelegationHeader` 跟着放宽，判定仍只认 `'subagent'`（`side` 是人类开的侧会话、`rewind` 是撤回后接替源会话的子会话，都按普通会话播种规则/巨石上下文）。
@@ -82,7 +91,7 @@
 
 ### ✅ P0-7 delivery-gate 只记报告、不改 work 状态，且状态机未接线
 - 证据（实驱）：`completion_log` 写 `state:"passed"` 但 `works[id].status` 仍 `"active"`；静态：`detectCompletionClaim`/`deliveryGateStep`/`runVerify`/`buildReport` 在 `src/` 内无 import。
-- 修复：钩子读最新 assistant 文本做完成声明判定（goal 未清 todo 作 c13 消歧，未清则交给 todo-continuation）；`deliveryGateStep` 维护 per-session 相位并按 `(session, turn)` 幂等；引入 `BoulderWork.verify` 可执行验证绑定（`boulder_start` 可传），命中时跑 `runVerify`，用 `buildReport` 写结构化报告（state/phase/claim）；无绑定记 `unmeasured`，verify 失败记 `failed` 且不结算、回注一次回归提醒（60s 冷却）；通过/unmeasured 时把 work 置 `completed`、清 `active_work`、释放令牌；`agent/disposed` 清 per-session 记忆。
+ - 修复（历史；2026-12-23 起 `unmeasured` 不再结算/放行）：钩子读最新 assistant 文本做完成声明判定（goal 未清 todo 作 c13 消歧，未清则交给 todo-continuation）；`deliveryGateStep` 维护 per-session 相位并按 `(session, turn)` 幂等；引入 `BoulderWork.verify` 可执行验证绑定（`boulder_start` 可传），命中时跑 `runVerify`，用 `buildReport` 写结构化报告（state/phase/claim）；无绑定记 `unmeasured`，verify 失败记 `failed` 且不结算、回注一次回归提醒（60s 冷却）；通过/unmeasured 时把 work 置 `completed`、清 `active_work`、释放令牌；`agent/disposed` 清 per-session 记忆。
 - 复验（实驱）：证据显示 `status:"completed"`、`state:"unmeasured"`、`phase:"review"`、`claim` 留痕。
 
 ### ✅ P0-8 `--llm` 驱动的判定过脆（字面标记 vs 模型改写标点）

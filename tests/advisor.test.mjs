@@ -3,9 +3,19 @@
 // runtime relies on, independent of the live dsh loop.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseAdvisorEmission, declaresNoEmission } from '../lib/features/advisor/severity.js'
+import { readFileSync } from 'node:fs'
+import { parseAdvisorEmission, declaresNoEmission, MAX_EMISSION_BODY_CHARS } from '../lib/features/advisor/severity.js'
 import { createEmissionGuard } from '../lib/features/advisor/emission-guard.js'
-import { runReviewCall, registerAdvisorRuntime } from '../lib/features/advisor/runtime.js'
+import { ADVISOR_SYSTEM_PROMPT } from '../lib/features/advisor/prompt.js'
+import { runReviewCall, registerAdvisorRuntime, extractIncrementText, MAX_INCREMENT_CHARS, MAX_ADVISOR_OUTPUT_TOKENS } from '../lib/features/advisor/runtime.js'
+import { CONTEXT_SOURCE_KIND } from '../lib/shared/provenance.js'
+
+test('[advisor-prompt] 系统提示与 prompts/modes/advisor.md 逐字一致且工具口径无矛盾', () => {
+  const source = readFileSync(new URL('../prompts/modes/advisor.md', import.meta.url), 'utf8').trim()
+  assert.equal(ADVISOR_SYSTEM_PROMPT, source)
+  assert.match(source, /不提供任何工具/)
+  assert.doesNotMatch(source, /用只读工具|check them with your tools/)
+})
 
 test('[advisor-severity] NONE marker → null', () => {
   assert.equal(parseAdvisorEmission('ADVISOR: NONE'), null)
@@ -39,12 +49,18 @@ test('[advisor-severity] marker without a body is not actionable', () => {
   assert.equal(parseAdvisorEmission('ADVISOR: concern'), null)
 })
 
-test('[advisor-guard] allows first emission then de-dupes a repeat within window', () => {
+test('[advisor-severity] 超长建议正文被硬截断到上限', () => {
+  const e = parseAdvisorEmission('ADVISOR: nit\n' + 'x'.repeat(MAX_EMISSION_BODY_CHARS * 2))
+  assert.equal(e.body.length, MAX_EMISSION_BODY_CHARS)
+  assert.ok(e.body.endsWith('…'))
+})
+
+test('[advisor-guard] allows one emission per rolling window even when wording changes', () => {
   let t = 0
   const guard = createEmissionGuard(() => t, 1000)
   assert.equal(guard.gate('a1', 'same advice'), true)
   assert.equal(guard.gate('a1', 'same advice'), false) // duplicate in cooldown
-  assert.equal(guard.gate('a1', 'different advice'), true) // new body passes
+  assert.equal(guard.gate('a1', 'different advice'), false) // wording change does not bypass cooldown
 })
 
 test('[advisor-guard] rate-limits a recurring body until the window elapses', () => {
@@ -67,6 +83,14 @@ test('[advisor-guard] per-agent isolation', () => {
 test('[advisor-guard] ignore empty bodies', () => {
   const guard = createEmissionGuard(() => 0, 1000)
   assert.equal(guard.gate('a', ''), false)
+})
+
+test('[advisor-guard] 超过每会话注入字符预算后停止回注，clear 后重置', () => {
+  const guard = createEmissionGuard(() => 0, 0, 10)
+  assert.equal(guard.gate('a-budget', '123456'), true)
+  assert.equal(guard.gate('a-budget', '12345'), false, '6 + 5 > 10')
+  guard.clear('a-budget')
+  assert.equal(guard.gate('a-budget', '12345'), true)
 })
 
 test('[advisor-run] runReviewCall assembles text from a stream', async () => {
@@ -98,6 +122,18 @@ test('[advisor-run] runReviewCall 把失败原因交回来，而不是静默 nul
   })
   assert.equal(text, null)
   assert.match(error, /x-opencode-session/, '失败原因必须能被回显到诊断面')
+})
+
+test('[advisor-run] 增量硬截断且排除插件注入，单条超长消息不突破上限', () => {
+  const msgs = [
+    { role: 'user', source: { kind: CONTEXT_SOURCE_KIND }, content: [{ type: 'text', text: 'PLUGIN-RULES-MUST-NOT-LEAK' }] },
+    { role: 'tool', content: [{ type: 'text', text: 'TOOL-RESULT-MUST-NOT-LEAK' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(20000) + 'END' }] },
+  ]
+  const result = extractIncrementText(msgs, 0, MAX_INCREMENT_CHARS)
+  assert.ok(result.length <= MAX_INCREMENT_CHARS, `实际 ${result.length} > ${MAX_INCREMENT_CHARS}`)
+  assert.ok(result.endsWith('END'), '保留最新消息的尾部')
+  assert.doesNotMatch(result, /PLUGIN-RULES-MUST-NOT-LEAK|TOOL-RESULT-MUST-NOT-LEAK/)
 })
 
 // ── runtime 接线：注册期捕获 llm + disposed 守卫（真实会话里出现过的缺陷） ──────────
@@ -272,6 +308,7 @@ test('[advisor-run] 复核请求带主会话 id（会话亲和 provider 的硬�
   ctx.handlers.get('agent/turn-stopping')({ agent: fakeAgent('main-sid') })
 
   assert.equal(await waitFor(() => seen.length > 0), true, '应发起一次复核调用')
+  assert.equal(seen[0].maxTokens, MAX_ADVISOR_OUTPUT_TOKENS, '审查输出必须有硬 token 上限')
   assert.equal(
     seen[0].sessionId,
     'session-main-sid',
@@ -481,3 +518,33 @@ test('[advisor-run] advisorModel 只覆盖模型，不夺走 provider', async ()
   assert.equal(handle.status().route, 'opencode-go/glm-5.3', '状态行回显真实路由')
 })
 
+test('[advisor-run] 同一 agent 上一轮审查未完成时不叠加新审查调用', async () => {
+  let release
+  const blocked = new Promise(resolve => { release = resolve })
+  let calls = 0
+  const llm = {
+    stream: () => {
+      calls += 1
+      return (async function* () {
+        await blocked
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      })()
+    },
+  }
+  const agent = fakeAgent('main-inflight')
+  const msgs = [
+    { role: 'user', content: [{ type: 'text', text: 'first turn' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'first work' }] },
+  ]
+  agent.session.deriveMessages = () => msgs
+  const ctx = fakeCtx(llm)
+  const h = registerAdvisorRuntime(ctx, { enabled: true })
+  ctx.handlers.get('agent/turn-stopping')({ agent })
+  msgs.push({ role: 'assistant', content: [{ type: 'text', text: 'second work while first review runs' }] })
+  ctx.handlers.get('agent/turn-stopping')({ agent })
+  await new Promise(r => setTimeout(r, 30))
+  assert.equal(calls, 1, 'in-flight 时不得并行再发起一次审查')
+  release()
+  await waitFor(() => h.status().outcome !== null)
+  assert.equal(h.status().reviews, 1)
+})

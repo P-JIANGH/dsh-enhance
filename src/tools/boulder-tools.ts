@@ -20,9 +20,11 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { type JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { JsonSchemaNode, ToolDefinition, ToolExecution } from '@deepseek-ai/dsh-tools'
+import { isAbsolute, resolve } from 'node:path'
 import { readBoulder, mutateBoulderState, upsertWork, type BoulderState } from '../features/boulder/store.js'
 import { releaseWriteToken, readWriteToken } from '../features/boulder/write-token.js'
-import { hashFiles } from '../features/delivery-gate/index.js'
+import { assessDelivery, hashFiles } from '../features/delivery-gate/index.js'
+import { isContainedRobust } from '../shared/path.js'
 
 /** Output schema for one boulder work record (mirrors {@link BoulderWork}). */
 const WORK_SCHEMA: JsonSchemaNode = {
@@ -73,6 +75,37 @@ export function repoBaseOf(exec: ToolExecution): string {
   return exec.agent?.session?.header?.cwd ?? process.cwd()
 }
 
+/** Validate + normalize a repo-relative protected-file manifest. */
+function normalizeProtectedFiles(raw: unknown, base: string): string[] {
+  if (!Array.isArray(raw)) throw new Error('protected_files must be an array of repo-relative paths')
+  const out: string[] = []
+  for (const value of raw) {
+    if (typeof value !== 'string' || !value.trim()) throw new Error('protected_files entries must be non-empty strings')
+    const normalized = value.replace(/\\/g, '/')
+    if (isAbsolute(value) || normalized.split('/').includes('..')) {
+      throw new Error(`protected_files must stay inside the session repo: ${value}`)
+    }
+    if (!isContainedRobust(resolve(base, value), base)) {
+      throw new Error(`protected_files resolves outside the session repo: ${value}`)
+    }
+    if (!out.includes(normalized)) out.push(normalized)
+  }
+  return out
+}
+
+function sameList(a: readonly string[] | undefined, b: readonly string[]): boolean {
+  return Array.isArray(a) && a.length === b.length && a.every((v, i) => v === b[i])
+}
+
+/** boulder_complete output: ok plus a machine-readable gate state/reason. */
+function completeOutput(): ToolDefinition['output'] {
+  return objectOutput({
+    ok: { type: 'boolean' },
+    state: { type: 'string' },
+    reason: { type: 'string' },
+  }, ['ok', 'state'])
+}
+
 /** Session id for write-token scoping (the session header id, or a key fallback). */
 function sessionKey(exec: ToolExecution): string {
   return String(exec.agent?.session?.header?.id ?? 'session')
@@ -114,28 +147,59 @@ export function registerBoulderTools(ctx: Context, enabled: boolean): () => void
       }
       const base = repoBaseOf(exec)
       const session = sessionKey(exec)
+      const workId = typeof a.work_id === 'string' ? a.work_id.trim() : ''
+      if (!workId) throw new Error('boulder_start: work_id must be a non-empty string')
+      if (a.verify !== undefined && (typeof a.verify !== 'string' || !a.verify.trim())) {
+        throw new Error('boulder_start: verify must be a non-empty script path')
+      }
       // §5.2.2-2: the manifest is mounted here — snapshot its hashes now, so the
       // gate compares against the state the work started from, not against itself.
-      const protectedFiles = Array.isArray(a.protected_files) ? a.protected_files.map(String) : undefined
-      const protectedHashes = protectedFiles && protectedFiles.length > 0
-        ? await hashFiles(protectedFiles, base)
+      const suppliedFiles = a.protected_files !== undefined
+        ? normalizeProtectedFiles(a.protected_files, base)
         : undefined
-      mutateBoulderState(base, (s: BoulderState) => {
-        upsertWork(s, {
-          id: String(a.work_id),
-          plan_name: a.plan_name,
-          status: 'active',
-          goal_id: a.goal_id,
-          verify: a.verify,
-          protected_files: protectedFiles,
-          protected_hashes: protectedHashes,
+      const before = readBoulder(base).state.works[workId]
+      if (suppliedFiles !== undefined && before?.protected_files !== undefined && !sameList(before.protected_files, suppliedFiles)) {
+        throw new Error(`boulder_start: protected_files is already bound for work ${workId} and cannot be replaced`)
+      }
+      let mountedHashes: Record<string, string> | undefined
+      if (suppliedFiles !== undefined && suppliedFiles.length > 0 && before?.protected_files === undefined) {
+        mountedHashes = await hashFiles(suppliedFiles, base)
+        const missing = suppliedFiles.filter(p => typeof mountedHashes?.[p] !== 'string')
+        if (missing.length > 0) {
+          throw new Error(`boulder_start: protected_files must exist and be readable at mount: ${missing.join(', ')}`)
+        }
+      }
+      const committed = mutateBoulderState(base, (s: BoulderState) => {
+        const current = s.works[workId]
+        if (a.verify !== undefined && current?.verify !== undefined && a.verify !== current.verify) {
+          throw new Error(`boulder_start: verify is already bound for work ${workId} and cannot be replaced`)
+        }
+        if (suppliedFiles !== undefined && current?.protected_files !== undefined && !sameList(current.protected_files, suppliedFiles)) {
+          throw new Error(`boulder_start: protected_files is already bound for work ${workId} and cannot be replaced`)
+        }
+        const patch = {
+          id: workId,
+          status: 'active' as const,
           updated_at: Date.now(),
           session_ids: [session],
+        } as Parameters<typeof upsertWork>[1]
+        if (a.plan_name !== undefined) patch.plan_name = String(a.plan_name)
+        if (a.goal_id !== undefined) patch.goal_id = String(a.goal_id)
+        if (a.verify !== undefined) patch.verify = a.verify
+        if (suppliedFiles !== undefined) {
+          patch.protected_files = suppliedFiles
+          patch.protected_hashes = current?.protected_files !== undefined
+            ? current.protected_hashes
+            : mountedHashes
+        }
+        upsertWork(s, {
+          ...patch,
         })
-        s.active_work_id = String(a.work_id)
+        s.active_work_id = workId
       })
+      if (!committed) throw new Error('boulder_start: timed out waiting for the boulder lock')
       const { state } = readBoulder(base)
-      return { ok: true, active_work: state.works[String(a.work_id)] as unknown as JsonValue }
+      return { ok: true, active_work: state.works[workId] as unknown as JsonValue }
     },
   }
   d.push(ctx.tools.register(start))
@@ -176,23 +240,49 @@ export function registerBoulderTools(ctx: Context, enabled: boolean): () => void
 
   const complete: ToolDefinition = {
     name: 'boulder_complete',
-    description: '将一项工作标记为已完成，并释放本会话的写令牌。',
+    description: '在 verify 通过且受保护清单未变时结算工作并释放本会话的写令牌；未测量、失败或篡改会拒绝完成。',
     parameters: {
       type: 'object',
       properties: { work_id: { type: 'string' } },
       required: ['work_id'],
       additionalProperties: false,
     },
-    output: objectOutput({ ok: { type: 'boolean' } }, ['ok']),
+    output: completeOutput(),
     async execute(args, exec) {
       const a = args as { work_id: string }
       const base = repoBaseOf(exec)
       const session = sessionKey(exec)
-      mutateBoulderState(base, (s: BoulderState) => {
-        upsertWork(s, { id: String(a.work_id), status: 'completed', updated_at: Date.now(), session_ids: [session] })
+      const workId = typeof a.work_id === 'string' ? a.work_id.trim() : ''
+      const work = readBoulder(base).state.works[workId]
+      if (!workId || !work) return { ok: false, state: 'failed', reason: `unknown work: ${workId || '(empty)'}` }
+      const report = await assessDelivery(work, base, { text: 'boulder_complete' })
+      if (report.state !== 'passed') {
+        mutateBoulderState(base, (s: BoulderState) => {
+          s.completion_log = [...(s.completion_log ?? []), {
+            work_id: workId,
+            at: Date.now(),
+            state: report.state,
+            phase: 'review',
+            claim: 'boulder_complete',
+          }]
+        })
+        return { ok: false, state: report.state, reason: `交付门卫未放行：${report.state}（需 verify 通过且 protected_files 未变）` }
+      }
+      const committed = mutateBoulderState(base, (s: BoulderState) => {
+        if (!s.works[workId]) throw new Error(`boulder_complete: work ${workId} disappeared before settlement`)
+        s.completion_log = [...(s.completion_log ?? []), {
+          work_id: workId,
+          at: Date.now(),
+          state: report.state,
+          phase: 'review',
+          claim: 'boulder_complete',
+        }]
+        upsertWork(s, { id: workId, status: 'completed', updated_at: Date.now(), session_ids: [session] })
+        if (s.active_work_id === workId) delete s.active_work_id
       })
+      if (!committed) return { ok: false, state: report.state, reason: 'timed out waiting for the boulder lock' }
       releaseWriteToken(base, session)
-      return { ok: true }
+      return { ok: true, state: report.state }
     },
   }
   d.push(ctx.tools.register(complete))

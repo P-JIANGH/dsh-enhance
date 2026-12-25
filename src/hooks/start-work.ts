@@ -22,6 +22,7 @@ import { claimWriteToken, readWriteToken } from '../features/boulder/write-token
 import { hasInjectedText } from '../shared/messages.js'
 import { CONTEXT_SOURCE_KIND } from '../shared/provenance.js'
 import { isDelegatedSession } from '../shared/session-scope.js'
+import { isContained } from '../shared/path.js'
 
 /**
  * Register the start-work listener.
@@ -60,7 +61,11 @@ function startWorkFor(agent: Agent): void {
     const session = String(agent.session.header.id ?? 'session')
     let tokenLine = ''
     if (work.worktree_path) {
-      tokenLine = 'worktree：' + work.worktree_path + '（独立 worktree，走并行通道，不需要写令牌）'
+      if (isContained(cwd, work.worktree_path)) {
+        tokenLine = 'worktree：' + work.worktree_path + '（已在该独立工作区，不需要写令牌）'
+      } else {
+        tokenLine = `worktree：${work.worktree_path}（当前会话不在该工作区，不能写主工作区；请到 worktree 内继续，或清理并解除登记）`
+      }
     } else {
       const holder = readWriteToken(state)
       if (holder === session) {
@@ -68,7 +73,7 @@ function startWorkFor(agent: Agent): void {
       } else if (!holder && claimWriteToken(cwd, session)) {
         tokenLine = '写令牌：本会话已取得（独占执行权）'
       } else {
-        tokenLine = `写令牌：由会话 ${holder ?? '其他会话'} 持有——本会话的 write/edit 会被写令牌门卫拒绝，请等其释放或先建 worktree`
+        tokenLine = `写令牌：由会话 ${holder ?? '其他会话'} 持有——本会话的 write/edit/apply_patch 会被写令牌门卫拒绝，请等其释放或先建 worktree`
       }
     }
 

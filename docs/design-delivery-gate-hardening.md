@@ -1,6 +1,6 @@
 # dsh-enhance 设计：交付门卫强化（方向 6）
 
-> 状态：设计定稿（brainstorming 产出，2026）
+> 状态：设计稿·部分落地。2026-12-23 已接线的是 fail-closed 的 verify/manifest 策略与不可替换绑定（见 architecture 5.2.2 当前边界）；模板库、逐项 evidence 结构、落盘报告与独立 reviewer/压缩循环仍未实现。
 > 目标宿主：DeepSeek Harness（`dsh`，Cordis 4 插件体系）
 > 前置文档：`docs/design-web-settings-card.md`（改名 + UI）、`docs/architecture.md` §5.2.1/§5.2.2、`docs/modes.md`
 > 关联：`src/features/delivery-gate/index.ts`（现有骨架）

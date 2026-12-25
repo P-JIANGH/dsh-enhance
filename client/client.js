@@ -39,7 +39,7 @@ window.__ModuleLoader__.load({
     /** 本页拥有的字典命名空间。 */
     const LOCALE_NS = 'dsh-enhance.settings'
 
-    /** 6 个布尔开关 + 1 个文本框（advisor 模型，见下）：字段名 + 字典键。顺序即页面顺序。 */
+    /** 7 个布尔开关 + 1 个文本框（advisor 模型，见下）：字段名 + 字典键。顺序即页面顺序。 */
     const SWITCHES = [
       { field: 'doctorTool', label: 'doctorTool', hint: 'doctorToolHint' },
       { field: 'commands', label: 'commands', hint: 'commandsHint' },
@@ -47,6 +47,7 @@ window.__ModuleLoader__.load({
       { field: 'workTracking', label: 'workTracking', hint: 'workTrackingHint' },
       { field: 'worktree', label: 'worktree', hint: 'worktreeHint' },
       { field: 'advisor', label: 'advisor', hint: 'advisorHint' },
+      { field: 'memory', label: 'memory', hint: 'memoryHint' },
     ]
 
     /** 英文文案。 */
@@ -64,6 +65,8 @@ window.__ModuleLoader__.load({
       worktreeHint: 'Requires work tracking.',
       advisor: 'Advisor companion review',
       advisorHint: 'Spawns one shadow sub-agent per session to review increments and steer back.',
+      memory: 'Layered memory (experimental)',
+      memoryHint: 'Profile/Project handoffs, topic decisions and canon ledgers; local files only. Human /memory commands require human commands to be on.',
       advisorModel: 'Advisor model',
       advisorModelHint: 'Leave empty to inherit the main session route.',
       advisorModelPlaceholder: 'e.g. deepseek-flash',
@@ -91,6 +94,8 @@ window.__ModuleLoader__.load({
       worktreeHint: '需要先打开工作追踪。',
       advisor: '顾问旁审（advisor）',
       advisorHint: '每个会话派一个影子子代理复核增量并回注建议。',
+      memory: '分层记忆（实验性）',
+      memoryHint: 'Profile/Project 的 Handoff、Topic 决策与 Canon 本地账本；/memory 人类命令需要同时开启人类命令。',
       advisorModel: '顾问模型',
       advisorModelHint: '留空表示沿用主会话的路由。',
       advisorModelPlaceholder: '例如 deepseek-flash',

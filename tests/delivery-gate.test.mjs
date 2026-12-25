@@ -8,6 +8,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  assessDelivery,
   detectCompletionClaim,
   deliveryGateStep,
   findTampered,
@@ -59,6 +60,24 @@ test('[completion-claim] 检出 done 标记', () => {
 test('[completion-claim] false-positive：不含完成信号的不触发', () => {
   assert.equal(detectCompletionClaim({ text: '正在处理，稍等' }), false)
   assert.equal(detectCompletionClaim({ text: '', calledTools: ['read'], hasDoneTag: false }), false)
+})
+
+test('[completion-claim] 否定、未完成与计划语气不会被当成完成声明', () => {
+  for (const text of [
+    'not done yet',
+    'tests are incomplete',
+    'still unfinished',
+    'I have not completed this',
+    'we will complete this next',
+    '尚未交付',
+    '还没完成',
+    '准备交付了',
+  ]) {
+    assert.equal(detectCompletionClaim({ text }), false, `不应误判：${text}`)
+  }
+  for (const text of ['Done.', 'The implementation is complete.', '已交付。', '测试全部做完了']) {
+    assert.equal(detectCompletionClaim({ text }), true, `应识别：${text}`)
+  }
 })
 
 test('[completion-claim] goal 消歧：原生目标未完成时的进展汇报不误判为完成(c13)', () => {
@@ -122,6 +141,23 @@ test('[delivery-gate] 受保护文件被改或消失 → findTampered 指认', (
     ['tests/a.test.mjs'],
   )
   assert.deepEqual(findTampered(expected, { 'tests/a.test.mjs': 'h1' }), ['tests/b.test.mjs'], '消失也算改动')
+})
+
+test('[delivery-gate] assessDelivery 拒绝未挂载或在交付前消失的受保护文件', async () => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-enhance-assess-'))
+  try {
+    writeFileSync(join(dir, 'a.txt'), 'evidence')
+    const unmounted = await assessDelivery({ protected_files: ['a.txt'], protected_hashes: {} }, dir, { text: 'done' })
+    assert.equal(unmounted.state, 'tampered', '有清单但从未挂载哈希不能空过')
+    assert.deepEqual(unmounted.tampered, ['a.txt'])
+    const missing = await assessDelivery({ protected_files: ['gone.txt'], protected_hashes: { 'gone.txt': 'h1' } }, dir, { text: 'done' })
+    assert.equal(missing.state, 'tampered')
+    const unmeasured = await assessDelivery({}, dir, { text: 'done' })
+    assert.equal(unmeasured.state, 'unmeasured', '无 verify 只记未测量，不是通过')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
 test('[delivery-gate] runVerify 通过 exit 0 判 ok、非 0 判 fail', async () => {

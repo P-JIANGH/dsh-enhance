@@ -178,10 +178,14 @@ test('[write-token-guard] 缺 cwd → 放行', () => {
   assert.equal(decideWriteToken({ name: 'write', cwd: undefined, sessionId: 's1' }, d).ok, true)
 })
 
-test('[write-token-guard] work 有独立 worktree → 并行通道，放行', () => {
+test('[write-token-guard] work 的独立 worktree 只对该工作区内的会话开放并行通道', () => {
   const d = deps({ active_work_id: 'w1', works: { w1: { id: 'w1', status: 'active', worktree_path: '/wt' } } })
-  const r = decideWriteToken({ name: 'write', cwd: '/r', sessionId: 's1' }, d)
-  assert.equal(r.ok, true)
+  const inside = decideWriteToken({ name: 'write', cwd: '/wt/src', sessionId: 's1' }, d)
+  assert.equal(inside.ok, true, '已在登记的 worktree 内 → 并行可写')
+  const outside = decideWriteToken({ name: 'edit', cwd: '/r', sessionId: 's1' }, d)
+  assert.equal(outside.ok, false, '主仓会话不能借 worktree 登记绕过令牌')
+  assert.match(outside.reason, /不在其中/)
+  assert.deepEqual(d.claims, [], '被拒的 worktree 外会话不得顺手认领令牌')
 })
 
 test('[write-token-guard] 自己持有令牌 → 放行', () => {

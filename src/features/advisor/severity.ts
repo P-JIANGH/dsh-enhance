@@ -10,6 +10,9 @@
 /** The three supported advisor severities. */
 export type AdvisorSeverity = 'nit' | 'concern' | 'blocker'
 
+/** Hard cap on the injected suggestion body so an overlong answer cannot flood the main context. */
+export const MAX_EMISSION_BODY_CHARS = 800
+
 /** A parsed advisor emission, or null when the text carries no emission (`NONE`). */
 export interface AdvisorEmission {
   /** The severity the advisor wants. */
@@ -42,7 +45,10 @@ export function parseAdvisorEmission(text: string): AdvisorEmission | null {
   const markerIndex = text.search(MARKER)
   const rest = text.slice(markerIndex)
   const nl = rest.indexOf('\n')
-  const body = (nl === -1 ? '' : rest.slice(nl + 1)).trim()
+  const fullBody = (nl === -1 ? '' : rest.slice(nl + 1)).trim()
+  const body = fullBody.length > MAX_EMISSION_BODY_CHARS
+    ? fullBody.slice(0, MAX_EMISSION_BODY_CHARS - 1) + '…'
+    : fullBody
   if (!body) return null // a marker with no body carries no actionable advice
   return { severity: sev as AdvisorSeverity, body }
 }

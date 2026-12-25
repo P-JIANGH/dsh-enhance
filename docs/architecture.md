@@ -47,10 +47,10 @@ dsh-enhance/
 │   ├── enhance-mode.ts    # 预设作用域常驻系统提示词段（@p-jiangh/dsh-enhance/enhance-mode）
 │   ├── hooks/             # 生命周期钩子（work-rules、rules-injector、start-work、delivery-gate）
 │   ├── tools/             # 工具注册（doctor、guards、guard-register、boulder-tools、worktree-tools、write-token-guard）
-│   ├── features/          # 特性模块（skills-provider、commands、boulder/、worktree/、delivery-gate/、advisor/）
+│   ├── features/          # 特性模块（skills-provider、commands、boulder/、worktree/、delivery-gate/、advisor/、memory/）
 │   └── shared/            # 跨模块工具（路径规范化、原子写 + 锁、校验、消息文本、来源署名、会话作用域判定）
 ├── client/                # 浏览器半侧（手写、不经构建）：在「插件」面板认领本行的配置页（plugins.row.config）
-├── qa/                    # 实驱脚本：pack-install-drive 与 preset-mount-drive（两条零 token 验收）+ 真实 LLM 驱动（隔离 home、证据落盘）
+├── qa/                    # 实驱脚本：pack-install-drive、preset-mount-drive、memory-drive（零 token 验收）+ 真实 LLM 驱动（隔离 home、证据落盘）
 ├── scripts/               # 预设行生成（sync-dsh-enhance-preset → cordis.patch.yml）+ 发布载荷形状检查（check-pack-payload）
 ├── tests/                 # node --test 单测（含宿主契约钉、文档链接钉、字节钉）
 └── cordis.patch.yml       # 插件注入补丁 + 四条角色子预设 + preset-enhance 预设行（生成物）
@@ -80,11 +80,11 @@ dsh-enhance/
 
 ### 5.1 配置系统
 
-- 插件行 `config`：`workRules` / `doctorTool`（沿用 v1）+ `commands` / `guards` / `workTracking` / `worktree` / `advisor` / `advisorModel` 开关组。已退役：`orientOnSessionStart`（其绑定事件 `agent/session-start` 在 0.2.0 不存在）与 `ulwTrigger`（关键词触发被预设作用域常驻段取代）。
+- 插件行 `config`：`workRules` / `doctorTool`（沿用 v1）+ `commands` / `guards` / `workTracking` / `worktree` / `advisor` / `advisorModel` / `memory`（分层记忆，默认关闭）开关组。已退役：`orientOnSessionStart`（其绑定事件 `agent/session-start` 在 0.2.0 不存在）与 `ulwTrigger`（关键词触发被预设作用域常驻段取代）。
 - 打包技能没有开关：`skills-provider` 恒定注册（技能是零运行时成本的静态知识层，见设计原则 2），不做 `skillsEnabled` 配置——早期草案里提过该字段，实现时按"始终开启"定稿。
-- 每项功能默认开启、可单独关闭（继承 v1 的"Turn it off"表格式习惯）。
+- 除 `memory` 默认关闭外，每项功能默认开启、可单独关闭（继承 v1 的"Turn it off"表格式习惯）。
 - 不变更 dsh 主配置格式；`cordis.patch.yml` 只负责插入 dsh-enhance 一行。
-- **界面可编辑面（2026-10-08）**：除 `workRules` 外的 9 个字段带 schemastery `volatile()`，于是宿主 `SettingsForms` 以 `ns: dsh-enhance`（= 补丁行 id）把它暴露成可编辑条目，浏览器半侧 `client/client.js` 在「插件」面板的 `plugins.row.config` 里渲染这张表。**volatile 改动由 Loader 原地提交、不重挂插件**，所以功能接线装在子插件 `dsh-enhance/features` 上，收到 `loader/volatile-update` 时先卸后挂。细节与真机证据：[design-web-settings-card.md](design-web-settings-card.md) §8–§10。
+- **界面可编辑面（2026-10-08）**：除 `workRules` 外的 8 个字段（7 个布尔开关 + `advisorModel`）带 schemastery `volatile()`，于是宿主 `SettingsForms` 以 `ns: dsh-enhance`（= 补丁行 id）把它暴露成可编辑条目，浏览器半侧 `client/client.js` 在「插件」面板的 `plugins.row.config` 里渲染这张表。**volatile 改动由 Loader 原地提交、不重挂插件**，所以功能接线装在子插件 `dsh-enhance/features` 上，收到 `loader/volatile-update` 时先卸后挂。细节与真机证据：[design-web-settings-card.md](design-web-settings-card.md) §8–§10。
 
 ### 5.2 Hooks 层（守卫 + 注入 + 续作）
 
@@ -104,7 +104,7 @@ dsh-enhance/
 
 | 注入 | 行为 |
 |---|---|
-| `rules-injector` | 会话开始时按工作区发现 `.dsh-enhance/rules/`，注入为系统段落（自建 finder/matcher，缓存 + 距离计算） |
+| `rules-injector` | 会话开始时按工作区即时读取 `.dsh-enhance/rules/*.md`，注入为系统段落（不再跨会话缓存，新增/修改规则下一次会话即可见） |
 | ~~`skill-trigger`~~ | **已退役**：关键词触发（`ulw`/`ultrawork`）被"预设作用域常驻段"取代（`src/enhance-mode.ts` + `cordis.patch.yml` 的 `preset-enhance` 行）；未选 Enhance 预设的会话看不到那段 |
 | `work-rules` | v1 已有，保留 |
 
@@ -136,13 +136,15 @@ dsh-enhance/
 
 **规则**：
 
-1. **触发点**：`agent/turn-stopping` 拦截到 agent 的"完成/交付/可以了"声明（而非用户输入）。匹配信号：陈述句带完成语态、调用提交/结束工具、显式说"完成了"。
+1. **触发点**：`agent/turn-stopping` 拦截到 agent 的"完成/交付"声明（而非用户输入）。当前实现只读取最新 assistant 文本并识别显式完成语态，同时排除否定/未完成/计划语气；`calledTools`/`hasDoneTag` 仍是纯函数输入但钩子尚未从 transcript 提取工具调用信号。
 2. **执行**：交付回归审查 = **双层核对**（见 5.2.2）——先跑该 work 声明的**可执行 verify 脚本**（可观测事实断言），再按 `enhance-mode-review.md` 清单核对不可自动化的纪律项。推荐派 `reviewer` agent 独立执行，过滤自我确认偏差与锚定（见 5.2.2-反锚定）。
 3. **通过**：全部检查项有真实证据 → 放行交付。
 4. **不通过**：任一检查项无证据 → 不失败退出，而是**压缩上下文（压缩已完成步骤的证据，保留需求/计划/未清事项）→ 回注入口契约（enhance-mode 工作前篇）→ 继续工作**，回到步骤 1。循环直到通过。
    - 压缩是"阶段状态转移"：把已核实的旧证据折叠成摘要，避免上下文膨胀后又进入规则混淆。
    - 每轮入口契约注入的是同一份精简稿，不叠加整段历史。
 5. **幂等/不双启**：同一轮内不重复注入回归审查；上轮已通过的检查项记录为 `verified`，下轮只核对未过项与新增变更。
+
+> **当前实现边界（2026-12-23）**：已接线的是 `agent/turn-stopping` 上的完成声明判定（否定/计划语气不误判）、可执行 `verify` + 受保护清单评估、结构化 `completion_log`、失败/未测量/篡改时限频 `steer` 一条可执行提醒，以及仅 `passed` 才结算并释放令牌。第 2/4 条的**独立 reviewer 二层审查与实际压缩上下文/重注入入口契约尚未接线**，仍是设计目标；不要把当前门卫当作 LLM 回归审查器。
 
 **与原生 goal 续作的关系**：
 - 原生 `dsh-goal-round-driver` 处理"目标还没完成"（工作没完）：active goal → 连续轮次，并要求完成前有证据；
@@ -161,13 +163,13 @@ dsh-enhance/
 - 场景契约（enhance-mode 稿"五、证据"）中每个**可自动化断言**都应落为 verify 脚本的一条断言，而不是只在 review 时口头核对。
 - 交付门卫执行顺序：**先跑 verify.sh**（可观测事实，agent 无法假装），**再核对 `enhance-mode-review.md` 中不可自动化的纪律项**（需求范围、禁止性声明、清理、提交完整性）。
 - 参考契约纪律：verify 脚本对 pristine 状态应为红（未做时失败）、对参考解应为绿（达标时通过）——保证它确实断言"交付达标"而非恒真。
-- **落地状态**：`BoulderWork.verify` + `boulder_start(verify=…)` + `runVerify` 已实现；无绑定记 `unmeasured`（绝不假装通过），失败记 `failed` 且不结算、不释放令牌。
+- **落地状态（2026-12-23）**：`BoulderWork.verify` + `boulder_start(verify=…)` + `runVerify` 已实现；无绑定记 `unmeasured` 且**不放行、不结算、不释放令牌**，失败记 `failed` 同样阻塞；只有 `passed` 才将 work 置 `completed`、清 `active_work_id` 并释放写令牌。`boulder_start` 的 `verify` 与 `protected_files` 一旦绑定不得通过再次调用替换/清空，`boulder_complete` 复用同一评估、不能绕过。
 
 **（2）inverse contract / 反攻击**
 
 防止 agent 通过**改受保护测试、植入缺失依赖、特判断言**来"制造通过"：
 
-- ~~verify 脚本可内嵌 **protected-file manifest**（受保护路径 + 期望哈希）~~ → **已接线（v1 形态）**：`boulder_start(protected_files=[…])` 在挂载时把 sha256 快照进 `protected_hashes`，交付时用 `findTampered` 比对；改动或消失 → 报告 `tampered`（**优先于 `unmeasured`**），且不放行、不清 `active_work`、不释放写令牌，只回注一次"还原这些文件"的提醒。
+- **已接线（v1 形态，2026-12-23 加固）**：`boulder_start(protected_files=[…])` 只接受会话仓库内的相对路径，挂载时要求每个文件存在且可读，并把 sha256 快照进 `protected_hashes`；清单一旦绑定不可替换。交付时用 `findTampered` 比对，清单存在却从未挂载哈希、文件改动或消失 → 报告 `tampered`（**优先于 `unmeasured`**），且不放行、不清 `active_work`、不释放写令牌，只回注一次可执行提醒。
 - **已知限制（下一步）**：清单目前由 work 自行声明（`boulder_start` 参数），覆盖"别改自己的测试/证据文件"这一常见场景，但**不是**下面"最小可知性"的理想形态——agent 可以只声明一个宽松清单。理想形态是清单来自策略侧（仓库内 `.dsh-enhance/protected.json`，或直接内嵌在 verify 脚本里），且只在交付门卫执行时挂载。
 - **最小可知性**：verify 脚本与 manifest **运行后才挂载到工作区**，agent 在执行中看不到被监控的文件清单与哈希——它无法针对监控项绕过。
 - 只读审查角色（reviewer）与写角色（task）分离：受保护文件的校验由门卫/审查方执行，不由被审查任务的写 agent 自己跑。
@@ -184,7 +186,7 @@ dsh-enhance/
 **（4）完成声明轨迹审计**
 
 - 完成声明与回归结果记入**结构化完成报告**（计划/场景契约/verify 结果/未过项/最终通过项），随会话轨迹持久化，而非只口头宣称。
-- 无 verify 证据的完成声明记 `unmeasured`（未测量）而非"通过"；诚实未完成 / 明确报告缺失项也是合法出口（对应场景无解、受保护时）。
+- 无 verify 证据的完成声明记 `unmeasured`（未测量）且**阻塞**而非"通过"：门卫记录状态、不发结算、不释放令牌，并提醒先绑定可复验的 verify。诚实未完成 / 明确报告缺失项仍可如实汇报，但不会被门卫当作交付完成。
 - 目的是让"交付质量"可回看、可审计：谁能查"这个 work 是怎么宣称并证明完成的"。
 - **落地状态**：`completion_log` 已持久化结构化报告（`work_id` / `at` / `state` / `phase` / `claim`），交付门卫每轮留痕，不通过时同样留痕。
 
@@ -229,16 +231,12 @@ dsh-enhance/
 
 **写入协议**（核心）：
 
-1. **单一变更入口**：所有修改走 `mutateBoulderState(directory, mutateFn)`。内部 = 读最新 → 深拷贝 → 应用 mutateFn → 校验 → CAS 写回；冲突则重试（上限 3 次）。禁止在任何 hook/tool 里散落 read-modify-write。
-2. **原子写**：`writeFileSync(tmp)` + `renameSync`（写入 tmp 再 rename 的原子替换，取自通用文件原子写实践）。
-3. **乐观并发（CAS）**：state 携带单调递增 `revision`。写回前重读，`revision` 不匹配 → 冲突。
-4. **冲突合并（按 work 粒度，而非整体覆盖）**：
-   - 每个 work 条目按 `updated_at` 取新；
-   - `session_ids` / `task_sessions` / `session_origins` 取并集（会话是追加型数据，不该互相覆盖）；
-   - 根级 `active_work_id` 以最后成功写入者为准；
-   - `plan_name` / `status` 等标量：冲突时保留写入方值并记录 `conflict_log`。
-5. **进程级锁**：`.dsh-enhance/boulder.lock`（`mkdir` 原子创建 + 内容含 pid + 启动时间）。获取失败时按陈旧锁检测（pid 不存在或超时 30s）接管；写完成后释放。锁只在"需要 CAS 冲突仍失败"或"批量迁移"时使用，常规单写走 CAS 即可。
-6. **schema 校验**：写入前 Zod 校验（自建 schema），坏文件读为 null 不崩溃。
+1. **单一变更入口**：所有修改走 `mutateBoulderState(directory, mutateFn)`。内部 = 独占锁 → 读最新 → 深拷贝 → 应用同步 mutateFn → 校验 → 原子写 → 释放。禁止在任何 hook/tool 里散落 read-modify-write，也禁止在回调里异步等待（会越过锁）。
+2. **原子写**：`writeFileSync(tmp)` + `renameSync`（写入 tmp 再 rename 的原子替换，只防半写文件，不代替互斥）。
+3. **跨进程互斥锁（2026-12-23）**：在 `<repo>/.dsh-enhance/boulder.json.lock` 用 `O_EXCL` 独占创建锁文件；锁内完成读-改-写并校验。等待上限 5s。锁记录 `pid`/`at`/随机 token；死 pid 或超龄（默认 30s）的锁由独立 O_EXCL reaper 锁保护后接管，避免双接管；`revision` 仍递增用于版本校验/展示。
+4. **历史合并工具**：`mergeStates` 保留为显式合并/测试辅助，不在并发主路；并发写由文件锁串行，不再依赖冲突重试。
+5. **锁的边界**：锁只覆盖 boulder 状态文件；写令牌的检查/抢占/释放同样经 `mutateBoulderState`，因此共享同一把跨进程锁。不得在锁回调内重入会再次取锁的函数。
+6. **schema 校验**：写入前校验，坏文件读为 null 不崩溃。
 
 **Goal 存储（已退役）**：本插件曾把 goal 落在 session 级 `<baseDir>/<sessionID>.json`。现在 goal 是**原生** `ctx.goals`（会话日志投影 + CAS 修订 + 原生轮次驱动）。与 boulder 的关系不变：goal = 当前会话的验收契约，boulder = 跨会话的工作计划，两者独立、互相引用（boulder work 可带 `goal_id`）。
 
@@ -257,15 +255,15 @@ dsh-enhance/
 **核心规则**（混合模型：默认串行 + worktree 可选并行）：
 
 1. **只读可并行**：`planner` / `scout` / `librarian` / `reviewer` 对这些只读角色可任意并行，不占写令牌，也不受写串行影响。它们读 boulder、读工作区，但绝不写文件系统产物。
-2. **默认串行（写令牌）**：**同一 repo 上同一时刻只允许一个写会话（execute）**。用"执行令牌"实现——boulder 中一个原子字段 `exec_holder: <sessionId>`（写令牌，通过 `mutateBoulderState` 的 CAS 原子抢占/释放）：
-   - 每个 task/execute 会话启动 execute 前必须**抢占令牌**（读-改-write CAS，失败重试，与 5.5 的 CAS 合并规则一致）；
+2. **默认串行（写令牌）**：**同一 repo 上同一时刻只允许一个写会话（execute）**。用"执行令牌"实现——boulder 中一个字段 `exec_holder: <sessionId>`（通过 `mutateBoulderState` 的跨进程锁内检查/抢占/释放）：
+   - 每个 task/execute 会话启动 execute 前必须**抢占令牌**（锁内检查与写入，失败时按冷却/等待提示，不硬写）；
    - 抢占成功才可写文件、commit；结束（或 turn 暂停）必须**释放令牌**；
    - 令牌被占时，其它 execute 会话**等待或提示"等当前执行者释放"**，不得硬写。
    - 这保证无 worktree 时多个 agent plan+execute 也不会在文件系统上互相踩踏——写永远串行。
-3. **worktree 可选并行**：若某 execute 会话**在独立 worktree 中**运行（`worktree_path` 已登记、指向独立隔离目录），则**不受写令牌约束**——不同 worktree 的工作区物理隔离，天然可并行。判别：`start-work` 发现 `work.worktree_path` 存在且为该 work 专属 → 走并行通道（不抢令牌）；否则走默认串行（抢令牌）。
+3. **worktree 可选并行（按会话实际所在目录判定）**：仅当 execute 会话的当前工作目录**位于该 work 已登记的 `worktree_path` 内**时才不受写令牌约束——不同 worktree 的工作区物理隔离，天然可并行。路径校验在 `write-token-guard` 与 `start-work` 都用会话 cwd 对 `worktree_path` 做解析包含检查；主工作区的会话即使在活跃 work 上看到 worktree 登记，也不得借它写主仓。
 4. **plan 与 execute 的关系**：planner 产出计划写入 boulder（只读角色、可并行），task 消费计划后抢令牌执行。多 planner 各写各的 work 条目（并集合并），不做全局互斥——因为它们只写 boulder 元数据、不碰工作区文件。
 
-**判定优先级**：worktree 隔离 > 写令牌串行。一个 work 只要有独立 worktree，就取消令牌约束；没有 worktree 就强制令牌串行。绝不允许"无 worktree 且无令牌"的 execute。
+**判定优先级**：实际位于登记的隔离 worktree > 写令牌串行。没有 worktree 或在 worktree 之外（例如主仓）的会话强制令牌串行/拒绝；绝不允许"既不在登记 worktree 又无令牌"的 execute。
 
 **落地路径**：`boulder-link.ts` 负责登记/释放令牌与 worktree；`start-work` 钩子在会话开始检查"令牌 or worktree"是否就绪，未就绪则注入"等待/创建 worktree"提示；写令牌本身由 `write-token-guard` 在工具管线强制。
 
@@ -288,9 +286,13 @@ features/worktree/
 - **list / find**：`git worktree list --porcelain` 解析；`rev-parse --show-toplevel` 检测当前是否已在 worktree 内。
 - **cleanup(workId)**：`git worktree remove` + `git worktree prune`；boulder 中该 work 的 `worktree_path` 置空。
 - **reuse(workId)**：续作时若 worktree 仍存在则直接返回路径；被删除则给出重建指令（提示 `git worktree add` 命令本身，不偷偷重建）。
-- **安全性**：worktree 路径只允许 `./` `../` 相对或绝对路径（validateWorktreeSpec），且必须位于约定的 baseDir 下。
+- **安全性**：worktree 路径只允许 `./` `../` 相对或绝对路径（validateWorktreeSpec），且必须位于约定的 baseDir 下；`realPath` 对尚不存在的目标解析最近存在的祖先，防止经目录符号链接逃逸。工具默认 base 是仓库同级的 `<repo>-worktrees/`，不再把嵌套 working copy 建在主工作树内。
 
-与续作链的集成：`start-work` 发现 boulder work 带 `worktree_path` 时，注入"你正在 worktree X 中工作"的上下文块。
+与续作链的集成：`start-work` 发现 boulder work 带 `worktree_path` 时，只有当前会话实际位于该 worktree 才注入"你正在 worktree X 中工作、无需令牌"；否则说明不能写主工作区及如何清理/解除登记。
+
+### 5.6.1 分层记忆（design-memory v4 pull-first，已实现，默认关闭）
+
+`src/features/memory/` 实现 Profile / Project 两个作用域 × Handoff / Topic / Canon 三层本地账本：`scope.ts`（workingDirectory 投影、git common dir、profileKey、workspaceKey、boulder 引用）、`store.ts`（schema 3、容量与有界保留、凭据检测）、`lock.ts`（多文件有序锁）、`layers.ts`（状态机、`--expect` token、Canon 复写算法）、`render.ts`（渲染、canonical 摘要、转义、marker；预算按 `escapedJsonChars` 计转义后的实际文本）、`snapshot.ts`（读路径 fail-closed）、`pointer.ts`（静态提示指针）、`service.ts`（事务与 overview/read/list 投影）、`tools.ts` 与 `commands.ts`（五个模型工具与 `/memory`）。**v4 采用 pull-first**：`memory` 开启只注册一个内容永不变化的 `systemPrompt` section `dsh-enhance/memory-pointer`（order 2、`interpolate:false`），只说明调用协议，不含 revision/计数/正文；不绑定 `agent/created`、不自动注入任何记忆消息，账本修改也不会产生替换系统消息或累积旧块。模型按提示先调 `dsh_enhance_memory_overview`（状态、Canon revision/条数与 topic 名、Topic 名、Handoff stream 计数、候选数，无正文），再用 `dsh_enhance_memory_read` 按 `scope/layer/topics/ids/stream/cursor/limit` 拉取当前有效条目：按 Canon→Topic→Handoff、Project 先于 Profile 排序，单页累计条目 JSON ≤4000 字符，用 `nextCursor` 续页，排除候选/history/archive。`dsh_enhance_memory_list` 只负责待裁决候选：分页摘要（120 字符预览、默认 10/最多 20）与 `candidateId` 单条全文。默认 `memory: false`；`/memory` 还需 `commands`。存储永不进入 git 工作树：git 项目在 `<gitCommonDir>/dsh-enhance/memory.json`，非 git 与 Profile 在 `$DSH_HOME/data/dsh-enhance/memory/`。细节、容量与已知限制见 [design-memory.md](design-memory.md) 与 [plan-memory-implementation.md](plan-memory-implementation.md)。
 
 ### 5.7 Agents 体系
 
@@ -377,4 +379,3 @@ dsh-enhance 把 6 角色按**三种工作模式/预设**组织和呈现，三者
 - **comment-checker 二进制**：需确认 dsh 侧可用实现或换方案。
 - **worktree 与 Windows**：dsh 跨平台，`git worktree` 路径处理（长短路径、大小写）需在 Windows 上实测（本项目仓库本身就在 Windows 上开发）。
 - **不预抽 Core 包**：单一宿主的现实选择；若未来出现第二个 dsh 系 harness，再按 MIT 生态的 Core 分层思路抽取。
-

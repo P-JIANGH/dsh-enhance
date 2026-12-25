@@ -23,7 +23,7 @@
  * @module dsh-enhance/tools/guards
  */
 
-import { isContained } from '../shared/path.js'
+import { isContained, resolveTargetAgainstRoot } from '../shared/path.js'
 
 /** Cap on paths tracked as read per session. */
 export const READ_TRACK_CAP = 1024
@@ -61,7 +61,7 @@ export function guardWriteExisting(
   if (p === undefined) return undefined // not a file write we recognize
   if (readSet.has(p)) return undefined
   // Paths inside the root but not tracked: reject unless it's a new file.
-  if (!isContained(p, root)) return '路径越界：写目标在工作区根目录之外，已拒绝'
+  if (!isContained(resolveTargetAgainstRoot(p, root), root)) return '路径越界：写目标在工作区根目录之外，已拒绝'
   return `写入被拒绝：路径未在本会话读过（${p}）。请先用 read 读取再写，或在 force 下新建文件`
 }
 
@@ -75,7 +75,7 @@ export function guardWriteExisting(
 export function guardPathTraversal(args: unknown, root: string): string | undefined {
   const p = filePathOf(args)
   if (p === undefined) return undefined
-  if (isContained(p, root)) return undefined
+  if (isContained(resolveTargetAgainstRoot(p, root), root)) return undefined
   return `路径越界：${p} 在会话工作区根目录之外，已拒绝写入`
 }
 

@@ -14,7 +14,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { apply } from '../lib/index.js'
+import { apply, Config } from '../lib/index.js'
 
 /** 假 ctx：记录 `plugin()` 的挂载，捕获 `on()` 的监听器。 */
 function harness() {
@@ -56,6 +56,13 @@ test('[volatile] 首个挂载在 apply 内同步完成，且挂的是功能子�
   assert.equal(mounts.length, 1)
   assert.equal(mounts[0].plugin.name, 'dsh-enhance/features')
   assert.equal(mounts[0].disposed, false)
+})
+
+test('[volatile] memory 默认关闭且与其它开关一样是 volatile accessor', () => {
+  const config = Config({})
+  assert.equal(config.memory.get(), false)
+  assert.equal(config.advisor.get(), true)
+  assert.equal(config.doctorTool.get(), true)
 })
 
 test('[volatile] 收到 loader/volatile-update 后先卸载再重挂，且复用同一 config 对象', async () => {

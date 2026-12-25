@@ -11,14 +11,21 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { JsonSchemaNode, ToolDefinition, ToolExecution } from '@deepseek-ai/dsh-tools'
+import { basename, dirname, join } from 'node:path'
 import { createGitRunner } from '../features/worktree/git-runner.js'
 import { createWorktreeManager } from '../features/worktree/manager.js'
 import { getWorktreePath } from '../features/worktree/boulder-link.js'
 
+/** Resolve a sibling storage root outside the repository working tree. */
+export function worktreeBaseFor(repoRoot: string): string {
+  const root = repoRoot.replace(/[\\/]+$/, '')
+  return join(dirname(root), `${basename(root)}-worktrees`)
+}
+
 /** Resolve the session repo root (cwd) and worktree base. */
 function storeOf(exec: ToolExecution): { root: string; base: string } {
   const cwd = exec.agent?.session?.header?.cwd ?? process.cwd()
-  const base = cwd // worktrees sit beside the session repo by default
+  const base = worktreeBaseFor(cwd) // sibling directory, never nested inside the repo
   return { root: cwd, base }
 }
 

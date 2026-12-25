@@ -84,7 +84,7 @@ test('[tool-output-schema] doctor 工具输出覆盖真实报告形状（含 adv
     skills: { list: async () => [{ name: 'tdd', source: 'bundled', provider: 'dsh-enhance' }] },
   }
   const dispose = registerDoctorTool(ctx, {
-    config: { workRulesChars: 286, doctorTool: true, guards: true, workTracking: true, worktree: true, commands: true },
+    config: { workRulesChars: 286, doctorTool: true, guards: true, workTracking: true, worktree: true, commands: true, memory: false },
     enabled: true,
     humanCommands: ['doctor', 'boulder'],
     advisorStatus: () => ({

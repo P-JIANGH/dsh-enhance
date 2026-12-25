@@ -30,7 +30,7 @@ dsh-enhance 的 agents 目前是 5 个 persona（planner / reviewer / executor /
 | `reviewer` | 代码审查：质量/安全分析 | read/grep/glob/bash/lsp/web_search/ast_grep | 审查他人产出，spawns scout |
 | `security-reviewer` | 只读安全审查：证据支撑的漏洞发现 | read/grep/glob/lsp/ast_grep | 专精安全，与 reviewer 区别在"只读 + 安全视角" |
 | `designer` | 前端/UX 设计 + 实现（读组件→定方向→实现→验证可访问） | （调用方提供） | 业务特定，非通用核心 |
-| `advisor` | 伴随审核（peer-shadow）：常驻旁听增量 transcript、只读核查、graded 回注 | read/grep/glob（可扩展） | 与主 agent 并行，非委派子 agent |
+| `advisor` | 伴随审核（peer-shadow）：旁听脱敏文本增量、无工具、graded 回注 | 无工具（仅一轮有限文本） | 与主 agent 并行，非委派子 agent |
 
 ---
 
@@ -87,7 +87,7 @@ dsh-enhance 的 agents 目前是 5 个 persona（planner / reviewer / executor /
 | **librarian**（新增） | 查证外部库源码/文档 | read/grep/glob/web_search/lsp | librarian（新增） |
 | **task / worker**（原 executor） | 通用执行：被委派后超聚焦完成任务 | full | executor + debugger |
 | **reviewer** | 审查（质量 + 安全）：阻塞/建议分级 | read/grep/glob/lsp | reviewer + security-reviewer |
-| **advisor** | 伴随审核（peer-shadow）或 reviewer 的持续形态 | read/grep/glob | advisor（独立层） |
+| **advisor** | 伴随审核（peer-shadow）或 reviewer 的持续形态 | 无工具（仅本轮有限文本增量） | advisor（独立层） |
 
 > 说明：这 6 个角色取代原 5 persona。planner、reviewer、advisor、scout、librarian 为只读/审查/规划/探索，task/worker 为唯一写角色。**并发纪律**（见 architecture.md 5.5.1）：只读角色可任意并行；`task` 在无独立 worktree 时默认串行（抢写令牌），有独立 worktree 时可并行。
 

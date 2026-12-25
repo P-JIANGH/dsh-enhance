@@ -79,13 +79,11 @@ test('DEFAULT_WORK_RULES carries the key working-discipline constraints', () => 
   // Content pin (borrowing-analysis A3): guards against accidental rewording of the
   // shipped work-rules prose. This is a regression guard, not a behavior assertion.
   for (const phrase of [
-    'AGENTS.md',
-    '先搜索后提问',
-    '小步可审查',
-    '诚实报告',
-    '最小化改动',
-    '事实永远在文件',
-    '不臆想',
+    '先核实再行动',
+    '风险分级求证',
+    '最小且对称',
+    '证据驱动交付',
+    '控制上下文与并行',
   ]) {
     assert.ok(DEFAULT_WORK_RULES.includes(phrase), `DEFAULT_WORK_RULES should mention: ${phrase}`)
   }

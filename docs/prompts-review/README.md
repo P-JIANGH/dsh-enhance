@@ -7,7 +7,7 @@
 | # | 提示词 | 现状 | 现行正文 |
 |---|---|---|---|
 | 1 | enhance-mode 工作前篇 | 已落地：预设常驻段 | `prompts/modes/enhance-mode.md` |
-| 1b | enhance-mode 交付前回归审查 | 稿件保留，供常驻段引用 | `docs/prompts-review/enhance-mode-review.md` |
+| 1b | enhance-mode 交付前回归审查 | 稿件保留为设计/人工复核清单；常驻段不再引用且 docs 不随包发布 | `docs/prompts-review/enhance-mode-review.md` |
 | 2 | work-rules | 已落地：system-prompt 段 | `src/index.ts` 的 `DEFAULT_WORK_RULES` |
 | 3 | orient 会话开场 | 已退役（2026-10-09） | — |
 | 4 | planner persona | 设计源（模式 B 未实现） | `prompts/agents/planner.persona.md` |

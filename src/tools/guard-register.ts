@@ -13,6 +13,11 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { filePathOf, guardPathTraversal, bashReadPaths, READ_TRACK_CAP } from './guards.js'
 
+/** File tools whose path arguments are validated before execution. `apply_patch`
+ * is covered when it carries `file_path`; patch-text-only payloads remain the
+ * host fs backend's responsibility because they expose no structured path. */
+export const WRITE_PATH_TOOLS: ReadonlySet<string> = new Set(['write', 'edit', 'apply_patch'])
+
 /**
  * Register the guards. `guardsOn` is the master switch; the whole set is a
  * no-op when disabled so a trust-dsh deployment can leave them off.
@@ -66,8 +71,9 @@ export function registerToolGuards(ctx: Context, guardsOn: boolean): () => void 
   // conflicting second policy. `guardWriteExisting` is exercised by tests but
   // intentionally not wired force-enabled here.)
   disposers.push(ctx.tools.guard((exec) => {
+    if (!WRITE_PATH_TOOLS.has(exec.name)) return undefined
     const p = filePathOf(exec.arguments)
-    if (!p || exec.name !== 'write') return undefined
+    if (!p) return undefined
     const root = exec.agent?.session?.header?.cwd ?? process.cwd()
     return guardPathTraversal(exec.arguments, root)
   }))

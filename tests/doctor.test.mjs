@@ -12,6 +12,17 @@ function fullConfig() {
     workTracking: true,
     worktree: true,
     commands: true,
+    memory: true,
+  }
+}
+
+function memoryOn(patch = {}) {
+  return {
+    enabled: true, profileStatus: 'empty', projectStatus: 'empty',
+    profileCanonRevision: null, projectCanonRevision: null,
+    profileTopics: 0, projectTopics: 0, profileHandoffs: 0, projectHandoffs: 0,
+    candidates: 0, conflicts: 0, issues: [],
+    ...patch,
   }
 }
 
@@ -28,6 +39,7 @@ function baseReport(patch = {}) {
     workRulesSection: 'dsh-enhance/work-rules',
     config: fullConfig(),
     advisor: advisorOn(),
+    memory: memoryOn(),
     ...patch,
   }
 }
@@ -182,4 +194,24 @@ test('[doctor] 顾问旁审：契约内的沉默与"格式不符"必须分开念
   const offText = renderReport(baseReport({ advisor: offContract }))
   assert.ok(offText.includes('最近：未按格式回答'), '格式不符要明确说成格式问题')
   assert.ok(offText.includes('Looks fine to me.'), '要回显模型真正说了什么，否则用户无法自查')
+})
+
+test('[doctor] 分层记忆诊断回显计数/状态/问题，并提示 memory 开而 commands 关的组合', () => {
+  const report = baseReport({
+    config: { ...fullConfig(), commands: false },
+    memory: memoryOn({
+      profileStatus: 'available', projectStatus: 'corrupt',
+      profileCanonRevision: 2, projectCanonRevision: null,
+      profileTopics: 3, projectTopics: 0, profileHandoffs: 2, projectHandoffs: 0,
+      candidates: 2, conflicts: 1, issues: ['project: invalid memory JSON'],
+    }),
+  })
+  const text = renderReport(report, ['doctor', 'boulder'])
+  assert.ok(text.includes('记忆=开'))
+  assert.ok(text.includes('分层记忆：开 · Profile=available(canon r2, topics 3, handoffs 2)'))
+  assert.ok(text.includes('Project=corrupt(canon -, topics 0, handoffs 0)'))
+  assert.ok(text.includes('候选 2（冲突 1）'))
+  assert.ok(text.includes('记忆账本问题：project: invalid memory JSON'))
+  const next = suggestNext(report.config, advisorOn())
+  assert.ok(next.some(s => s.includes('分层记忆已开启但人类指令已关闭')))
 })

@@ -6,16 +6,16 @@
  * directory is what `.gitignore` covers, so the store never shows up as an
  * untracked file in the user's repository.
  *
- * All mutation flows through {@link mutateBoulderState}: read latest → deep copy →
- * apply → validate → CAS(revision) → atomic write, retrying on revision conflict
- * (≤3). Merges are at work granularity: session sets are unioned, scalars are
- * writer-wins, and the root active_work_id is the last successful writer.
+ * All mutation flows through {@link mutateBoulderState}: acquire a cross-process
+ * lock → read latest → deep copy → apply → validate → atomic write → release.
+ * The O_EXCL lock serializes writers; an atomic rename only protects against
+ * torn files and is not a substitute for mutual exclusion.
  *
  * @module dsh-enhance/features/boulder/store
  */
 
 import { join } from 'node:path'
-import { atomicWriteFile, readJsonOrNull } from '../../shared/atomic-write.js'
+import { acquireLockWait, atomicWriteFile, readJsonOrNull } from '../../shared/atomic-write.js'
 import { isNonEmptyString, isNonNegInt, isPlainObject, isOneOf } from '../../shared/validate.js'
 
 /** Work status values. */
@@ -81,8 +81,8 @@ export interface BoulderState {
   completion_log?: CompletionEntry[]
 }
 
-/** Maximum CAS retries before a mutation gives up. */
-export const MAX_CAS_RETRIES = 3
+/** Maximum time to wait for another process holding the boulder lock. */
+export const BOULDER_LOCK_TIMEOUT_MS = 5000
 
 /** Repo-relative directory holding all dsh-enhance state (gitignored by convention). */
 export const STATE_DIR = '.dsh-enhance'
@@ -168,18 +168,21 @@ export function bumpRevision(s: BoulderState): void {
 }
 
 /**
- * Mutate boulder state with a single CAS entry point. Reads latest, deep-copies,
- * applies `mutateFn`, validates, then writes back atomically under a matching
- * revision; on conflict it re-reads and retries (≤ {@link MAX_CAS_RETRIES}).
+ * Mutate boulder state under one cross-process lock. The O_EXCL lock file is
+ * released in `finally`; the read-modify-write inside it is therefore serialized
+ * across sessions and processes. `mutateFn` must be synchronous — an async
+ * callback would outlive the lock.
  *
  * @param repoRoot - repository root; the file is `<repoRoot>/.dsh-enhance/boulder.json`.
  * @param mutateFn - applied to a deep-copied state; must mutate in place.
- * @returns true when the mutation committed, false when it exhausted retries.
+ * @returns true when the mutation committed, false when the lock wait timed out.
  */
-export function mutateBoulderState(storeDir: string, mutateFn: (state: BoulderState) => void | Promise<void>): boolean {
-  for (let attempt = 0; attempt < MAX_CAS_RETRIES; attempt++) {
+export function mutateBoulderState(storeDir: string, mutateFn: (state: BoulderState) => void): boolean {
+  const file = boulderFileFor(storeDir)
+  const lock = acquireLockWait(file + '.lock', { timeoutMs: BOULDER_LOCK_TIMEOUT_MS })
+  if (!lock.ok) return false
+  try {
     const { state, file } = readBoulder(storeDir)
-    const baseRevision = state.revision
     const next = cloneState(state)
     mutateFn(next)
     bumpRevision(next)
@@ -188,14 +191,11 @@ export function mutateBoulderState(storeDir: string, mutateFn: (state: BoulderSt
       // A mutation produced an invalid document: surface loudly instead of committing.
       throw new Error(`boulder mutation produced invalid state: ${err}`)
     }
-    // Write-then-verify: reread? For CAS we re-read before writing and only
-    // commit when the on-disk revision still matches the base we read.
-    const current = readBoulder(storeDir).state
-    if (current.revision !== baseRevision) continue // conflict → retry
     atomicWriteFile(file, JSON.stringify(next, null, 2) + '\n')
     return true
+  } finally {
+    lock.released()
   }
-  return false
 }
 
 /**

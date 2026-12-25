@@ -148,29 +148,29 @@ dsh-enhance 不把"6 角色"扁平铺开，而是用**一份统一预设基底 +
    └────────┴→ 重新注入 goal 契约 → 回到 [执行]（循环直到达标）
 ```
 
-### 5.2 与既有能力的一一对应（均为已实现）
+### 5.2 目标映射（按当前实现注明边界）
 
-| 目标回归环环节 | 落地机制（已实现） | 说明 |
+| 目标回归环环节 | 落地机制 / 现状 | 说明 |
 |---|---|---|
 | 设置 goal、验收契约 | 原生 `create_goal`/`get_goal`/`update_goal`（`ctx.goals`；本插件曾自建 `goal_*`，已退役） | goal = 当前会话验收契约（objective/phase） |
-| 持续纠偏（收集/对话/内容） | advisor 伴随运行时（`agent/turn-stopping` 增量 → `ctx.llm.stream` 独立审查） | 审查范围既含技术正确性，也对照 goal 的目的对齐（目标回归） |
-| 回注（nit/concern/blocker） | advisor `nit→inject` / `concern|blocker→steer` + emission guard | 已单测 + 路径核实；**正向回注已实测**（2026-09-30 实驱：`ADVISOR: nit` 被 emission guard 放行并 `delivered`，见 `.dsh-enhance/evidence/dsh-enhance-drive-llm-*.md`） |
-| 结束前回归审查 | **delivery-gate**（5.2.1）派 reviewer 双层核对 + verify 绑定 | 完成声明拦截 → 回归审查 → 未过压缩上下文 |
-| 不通过则压缩继续 | delivery-gate 的"压缩上下文 + 重注入入口契约"阶段转移（5.2.1-4） | 目标回归环的"不过则回到执行"，正是 delivery-gate 状态机 |
+| 持续纠偏（收集/对话/内容） | advisor 伴随运行时（`agent/turn-stopping` 脱敏增量 → `ctx.llm.stream` 独立审查，**无工具**） | 仅依据本轮有限文本增量提醒技术风险；看不到工具结果，不应被当作目标对齐或独立验收 |
+| 回注（nit/concern/blocker） | advisor `nit→inject` / `concern|blocker→steer`；30s 真实滚动窗口、正文≤800 字符、每会话≤6000 字符注入预算、每 agent 单并发 | 已单测；早期「正向回注已实测」（2026-09-30）只证明路径可通，不代表当前上限已被真机测量 |
+| 结束前回归审查 | **delivery-gate** 当前实现：完成声明 → 可选 verify + 受保护清单 → fail-closed；**独立 reviewer 双层核对与压缩续作仍未接线** | 已拦截误完成/未测量/篡改并 steer 提醒，不等于完成架构 5.2.1 的整套回归审查 |
+| 不通过则压缩继续 | 设计目标：delivery-gate 的"压缩上下文 + 重注入入口契约"（5.2.1-4）；当前只回注一条限频 `steer` | 真实压缩/重注入尚未实现，模式 C 不可宣称已落地 |
 
-> 关键设计点：Advisor 模式**不是**再发明一套循环，而是**把 advisor（持续纠偏）+ goal（验收契约）+ delivery-gate（结束回归闸 + 压缩续作）串成一条回归环**。三者在 dsh-enhance 中均已实现，Advisor 模式是它们的编排组合——这也是"基于已完成工作"的一种落地方式。
+> 关键设计点：Advisor 模式**不是**再发明一套循环，而是**把 advisor（持续纠偏）+ goal（验收契约）+ delivery-gate（结束回归闸 + 压缩续作）串成一条回归环**。目前 goal、advisor 与 fail-closed 的轻量门卫已接线；独立回归审查与压缩重注入尚未实现，模式 C 的编排预设也未落地。
 
 ### 5.3 逻辑闭环要点
 
 - **目标 = 验收标准**："完成"由 goal 状态 + 回归审查证据共同判定，而非主 agent 自述。goal-guard 完成前禁止宣称 done。
 - **持续纠偏优先于事后补救**：advisor 每个 turn 后介入，目的跑偏在早期被 concern/blocker 拦下，避免长任务浪费式多轮返工。
-- **终止条件**：目标达成（回归闸通过）→ 正常交付；或目标不可达/受保护 → 合法出口（对应场景无解、受保护时，等价 delivery-gate 的 `unmeasured` 诚实出口）。
-- **成本控制**：advisor 独立模型用量；emission guard 去重/限频避免噪声；无风险时 `ADVISOR: NONE` 静默。
+- **终止条件**：目标达成（通过 verify 的回归闸）→ 正常交付；目标不可达/受保护时如实汇报阻塞。`unmeasured` 是阻塞记录而非放行出口，不能据此结算完成。
+- **成本控制**：advisor 独立模型用量；每轮增量硬截断≤8000 字符、输出≤512 tokens、正文≤800 字符、每 agent 单并发、30s 最多一次、总注入≤6000 字符；无风险时 `ADVISOR: NONE` 静默。
 
 ### 5.4 验收口径
 
 - 设置 goal 后，执行过程中 advisor 能对照目标持续介入（有可观测的纠偏增量或"在正轨宁可不发声"的静默）。
-- 主 agent 声称"达成目标"时，delivery-gate 拦截并做回归审查；未过则压缩上下文 + 重注入 goal 契约继续。
+- 主 agent 声称"达成目标"时，delivery-gate 当前拦截并要求通过 verify/manifest；未过只回注回归提醒。压缩上下文 + 重注入 goal 契约继续仍属待实现设计。
 - 达成目标 = goal 状态 done + 回归审查通过（证据一致）；未达成不宣称 done。
 - 触发的 concern/blocker 会被主 agent 回应当（采纳或记录放弃理由）。
 

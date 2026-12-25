@@ -38,6 +38,44 @@ export const ADVISOR_ID_SUFFIX = '__advisor'
 /** Max characters of one review payload handed to the advisor (tail kept). */
 export const MAX_INCREMENT_CHARS = 8000
 
+/** Hard output bound for one independent review call. */
+export const MAX_ADVISOR_OUTPUT_TOKENS = 512
+
+const CLIP_MARKER = '…[较早内容已截断] '
+
+/**
+ * Extract newest user/assistant text in `[from, end)` within a strict
+ * character budget. Plugin-injected context (rules, start-work, this advisor's
+ * own earlier advice) is not human conversation and is excluded by provenance.
+ * A single huge message is clipped instead of escaping the budget.
+ */
+export function extractIncrementText(
+  msgs: readonly Message[],
+  from: number,
+  maxChars = MAX_INCREMENT_CHARS,
+): string {
+  const newestFirst: string[] = []
+  let used = 0
+  const start = Math.max(0, Math.min(from, msgs.length))
+  for (let i = msgs.length - 1; i >= start; i--) {
+    const m = msgs[i]
+    if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue
+    if (m.source?.kind === CONTEXT_SOURCE_KIND) continue
+    const line = messageText(m)
+    if (!line) continue
+    const separator = newestFirst.length > 0 ? 1 : 0
+    const remaining = maxChars - used - separator
+    if (remaining <= 0) break
+    let piece: string
+    if (line.length <= remaining) piece = line
+    else if (remaining <= CLIP_MARKER.length + 8) piece = line.slice(-remaining)
+    else piece = CLIP_MARKER + line.slice(-(remaining - CLIP_MARKER.length))
+    newestFirst.push(piece)
+    used += separator + piece.length
+  }
+  return newestFirst.reverse().join('\n')
+}
+
 /** Minimal server-side trace for verifying the companion review lifecycle. */
 function trace(...args: unknown[]): void {
   try { console.error('[advisor]', ...args) } catch { /* ignore */ }
@@ -255,6 +293,8 @@ export function registerAdvisorRuntime(ctx: Context, options: AdvisorOptions): A
    */
   const gone = new Set<string>()
   const GONE_CAP = 256
+  /** Agents with a review call currently in flight (at most one per agent). */
+  const inFlight = new Set<string>()
 
   /** True when this agent should no longer be reviewed. */
   function isGone(id: string): boolean {
@@ -264,22 +304,12 @@ export function registerAdvisorRuntime(ctx: Context, options: AdvisorOptions): A
   /** Incremental transcript for one main agent since the last review. */
   function extractIncrement(main: Agent, id: string): string {
     const msgs = main.session.deriveMessages()
-    const from = cursors.get(id) ?? 0
+    const previous = cursors.get(id) ?? 0
+    // Compaction can shorten the derived surface. A cursor past the new end
+    // would make every later increment empty; re-review the retained tail instead.
+    const from = msgs.length < previous ? 0 : Math.min(previous, msgs.length)
     cursors.set(id, msgs.length)
-    // Keep only user/assistant turns, walking newest-first, and stop once we
-    // have a bounded, useful review window. Tool results and system churn are
-    // excluded so the advisor sees the actual conversation, not housekeeping.
-    const parts: string[] = []
-    let chars = 0
-    for (let i = msgs.length - 1; i >= from && chars < MAX_INCREMENT_CHARS; i--) {
-      const m = msgs[i]
-      if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue
-      const line = messageText(m)
-      if (!line) continue
-      parts.unshift(line)
-      chars += line.length
-    }
-    return parts.join('\n')
+    return extractIncrementText(msgs, from, MAX_INCREMENT_CHARS)
   }
 
   /**
@@ -333,7 +363,11 @@ export function registerAdvisorRuntime(ctx: Context, options: AdvisorOptions): A
       trace('skip: delegated child session', id)
       return
     }
-    void kickReview(agent, id).catch((err) => trace('review async FAILED for', id, String((err as Error)?.message ?? err)))
+    if (inFlight.has(id)) { trace('skip: review already in flight', id); return }
+    inFlight.add(id)
+    void kickReview(agent, id)
+      .finally(() => { inFlight.delete(id) })
+      .catch((err) => trace('review async FAILED for', id, String((err as Error)?.message ?? err)))
   })
 
   // Cursors are per-agent; drop them when the agent goes away so a long-lived
@@ -344,6 +378,7 @@ export function registerAdvisorRuntime(ctx: Context, options: AdvisorOptions): A
     if (typeof agent?.id !== 'string') return
     cursors.delete(agent.id)
     guard.clear(agent.id)
+    inFlight.delete(agent.id)
     if (gone.size >= GONE_CAP) gone.clear()
     gone.add(agent.id)
   })
@@ -374,6 +409,7 @@ export function registerAdvisorRuntime(ctx: Context, options: AdvisorOptions): A
       const request: GenerateOptions = {
         provider,
         model,
+        maxTokens: MAX_ADVISOR_OUTPUT_TOKENS,
         messages: [createUserMessage({
           content: [{ type: 'text', text: reviewPrompt(id, increment) }],
           // One rule for everything this bundle produces: the review prompt is our
@@ -437,6 +473,7 @@ export function registerAdvisorRuntime(ctx: Context, options: AdvisorOptions): A
       offDisposed?.()
       cursors.clear()
       gone.clear()
+      inFlight.clear()
     },
     status: () => ({ ...status }),
   }

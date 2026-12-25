@@ -24,11 +24,24 @@ test('[rules] discovers .dsh-enhance/rules/*.md sorted', () => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-test('[rules] returns undefined when no rules found and caches it', () => {
+test('[rules] returns undefined when no rules found', () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-enhance-rules-'))
   assert.equal(discoverRules(dir), undefined)
   assert.equal(discoverRules(dir), undefined)
   rmSync(dir, { recursive: true, force: true })
+})
+
+test('[rules] a rule added or edited after a miss is visible to the next session', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-enhance-rules-'))
+  try {
+    assert.equal(discoverRules(dir), undefined)
+    const rulesDir = join(dir, '.dsh-enhance', 'rules')
+    mkdirSync(rulesDir, { recursive: true })
+    writeFileSync(join(rulesDir, 'new.md'), 'first version')
+    assert.match(discoverRules(dir) ?? '', /first version/)
+    writeFileSync(join(rulesDir, 'new.md'), 'edited version')
+    assert.match(discoverRules(dir) ?? '', /edited version/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
 test('[rules] 不读 AGENTS.md（原生指令链负责）', () => {

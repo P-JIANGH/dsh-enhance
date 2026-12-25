@@ -131,19 +131,19 @@ test('[provenance] our producer kind is the contract, not "user"', () => {
 test('[provenance] no injection claims to be the human', () => {
   const offenders = []
   let callSites = 0
-  let stamped = 0
+  let stampedContext = 0
   for (const file of SRC_FILES) {
     const text = readFileSync(file, 'utf8')
     const rel = file.slice(ROOT.length).replace(/\\/g, '/')
     callSites += text.match(/createUserMessage\(/g)?.length ?? 0
-    stamped += text.match(/kind: CONTEXT_SOURCE_KIND/g)?.length ?? 0
+    stampedContext += text.match(/kind: CONTEXT_SOURCE_KIND/g)?.length ?? 0
     if (/source:\s*\{\s*kind:\s*'user'\s*\}/.test(text)) offenders.push(rel)
   }
 
   assert.deepEqual(offenders, [], 'these files inject user-role context stamped as human input')
   // Non-vacuity + completeness: every factory call is stamped with our own kind.
-  assert.equal(callSites, stamped,
-    `every createUserMessage() call must pass source: { kind: CONTEXT_SOURCE_KIND } (${callSites} calls, ${stamped} stamps)`)
+  assert.equal(callSites, stampedContext,
+    `every createUserMessage() call must pass source: { kind: CONTEXT_SOURCE_KIND } (${callSites} calls, ${stampedContext} stamps)`)
   assert.ok(callSites >= 5, `expected at least 5 injection call sites, found ${callSites}`)
 })
 
