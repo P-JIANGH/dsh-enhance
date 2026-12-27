@@ -124,7 +124,7 @@ test('[provenance] our producer kind is the contract, not "user"', () => {
   // injection is a compile error rather than a silent fallback to `user`, so pin
   // that it is still declared against dsh-llm.
   const provenance = readFileSync(join(ROOT, 'src', 'shared', 'provenance.ts'), 'utf8')
-  assert.match(provenance, /declare module '@deepseek-ai\/dsh-llm'/)
+  assert.match(provenance, /declare module '@deepseek-ai\/dsh-llm\/types'/)
   assert.match(provenance, /interface MessageSourceMap/)
 })
 

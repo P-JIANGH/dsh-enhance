@@ -29,9 +29,9 @@
  * @module dsh-enhance/shared/provenance
  */
 
-import type {} from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-llm/types'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   /**
    * The documented extension point for a producer's own kind. A third-party
    * producer maps to `plugin:<name>` (`@deepseek-ai/dsh-session-format-v3-to-v4`),
