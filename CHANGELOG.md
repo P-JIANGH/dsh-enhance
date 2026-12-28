@@ -21,6 +21,12 @@ Detailed rationale for each decision lives in `docs/` (the ledger in
 
 ### Fixed
 
+- **宿主 0.4.0-rc.1 的 LLM 类型声明入口迁移**（验收于 2026-12-27）：alpha.3 起
+  `MessageSourceMap` 改为在 `@deepseek-ai/dsh-llm/types` 上合并，本插件已将
+  `src/shared/provenance.ts` 与 `tests/host-contract.test.mjs` 迁到新入口，避免根/子路径
+  两处声明合并被 TypeScript 静默丢弃。Cordis `std:timer`、`ctx.agentLoop.create()` 移除、
+  `ctx.sessionSearch`、`workspace/session-stop` 的 `sessionIds`、forge 子服务与 PTC
+  `executionMode` 移除等 0.4.0-alpha.2/rc.1 变更经搜索与类型检查确认本插件未使用。
 - **宿主 0.4.0-alpha.1 移除了 workflow/Ralph 工具**（验收于 2026-12-24）：上游停止发布
   `@deepseek-ai/dsh-workflow-ptc` / `@deepseek-ai/dsh-tool-workflow` 的 0.4.x 构建并移除
   `workflowEngine` 隔离，预设里的 `workflow-ptc`、`tool-workflow` 行在真机上报 `never started`，
@@ -36,6 +42,9 @@ Detailed rationale for each decision lives in `docs/` (the ledger in
 
 ### Changed
 
+- `devDependencies` 的 `@deepseek-ai/dsh-*` 从 `0.4.0-alpha.1` 对齐到 `0.4.0-rc.1`
+  （`cordis ^4.3.0`、`schemastery ~3.21.0`），`pnpm-lock.yaml` 与
+  `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 同步。
 - `devDependencies` 的 `@deepseek-ai/dsh-*` 从 `0.3.0-rc.1` 对齐到 `0.4.0-alpha.1`
   （`cordis ^4.2.2-alpha.3`、`schemastery ~3.20.2-alpha.3`），`pnpm-lock.yaml` 与
   `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 同步。
